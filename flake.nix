@@ -11,12 +11,12 @@
     base = ./.;
     name = "sdl3";
 
-    # SDL3 needs GHC 9.12 or newer.
+    # SDL3 requires GHC 9.12 or newer.
     compiler = "ghc912";
     ghcVersions = ["ghc912"];
     compat.enable = false;
-    systems = ["x86_64-linux"];
     ifd = false;
+    systems = ["x86_64-linux"];
 
     cabal = {
       license = "BSD-3-Clause";
@@ -25,23 +25,49 @@
       language = "GHC2021";
       ghc-options = ["-Wall"];
       dependencies = ["base"];
+      meta = {
+        synopsis = "High-level, idiomatic Haskell bindings to SDL3";
+        category = "Graphics";
+        homepage = "https://github.com/sdl3-hs/sdl3";
+        bug-reports = "https://github.com/sdl3-hs/sdl3/issues";
+        extra-source-files = ["README.md" "CHANGELOG.md"];
+        tested-with = "GHC == 9.12.*";
+      };
     };
 
     packages.sdl3 = {
       src = ./.;
 
       # SDL3 and the pkg-config machinery that reports it. The full list of
-      # pkg-config packages appears in `envs.dev.buildInputs` below, because
-      # cabal has to resolve sdl3.pc's whole Requires.private graph.
+      # pkg-config packages lives in `envs.dev.buildInputs`, because cabal has
+      # to resolve sdl3.pc's whole Requires.private graph when building the
+      # bindings.
       buildInputs = p: [p.sdl3 p.pkg-config];
 
       library = {
         enable = true;
+        source-dirs = "src";
         dependencies = [
           "sdl3-bindgen-sys"
           "bytestring"
           "text"
           "deepseq"
+        ];
+        extensions = [
+          "BlockArguments"
+          "DataKinds"
+          "DeriveAnyClass"
+          "DeriveGeneric"
+          "DerivingStrategies"
+          "GeneralisedNewtypeDeriving"
+          "ImportQualifiedPost"
+          "LambdaCase"
+          "NamedFieldPuns"
+          "OverloadedStrings"
+          "RecordWildCards"
+          "ScopedTypeVariables"
+          "TupleSections"
+          "TypeApplications"
         ];
       };
 
@@ -49,12 +75,14 @@
         enable = true;
         source-dirs = "example";
         dependencies = ["sdl3" "optparse-applicative"];
+        extensions = ["BlockArguments" "DerivingStrategies" "LambdaCase" "NamedFieldPuns" "OverloadedStrings" "RecordWildCards"];
       };
 
       test = {
         enable = true;
         source-dirs = "test";
         dependencies = ["sdl3" "HUnit"];
+        extensions = ["BlockArguments" "ImportQualifiedPost" "LambdaCase" "NamedFieldPuns" "OverloadedStrings" "RecordWildCards"];
       };
     };
 

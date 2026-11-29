@@ -1,0 +1,61 @@
+cabal-version: 2.2
+
+-- This file has been generated from package.yaml by hpack version 0.39.6.
+--
+-- see: https://github.com/sol/hpack
+
+name:           sdl3
+version:        0.1.0.0
+description:    See https://hackage.haskell.org/package/sdl3/docs/Sdl3.html
+author:         sdl3 contributors
+maintainer:     sdl3 contributors
+copyright:      2026 sdl3 contributors
+license:        BSD-3-Clause
+build-type:     Simple
+
+library
+  other-modules:
+      Paths_sdl3
+  autogen-modules:
+      Paths_sdl3
+  hs-source-dirs:
+      lib
+  ghc-options: -Wall
+  build-depends:
+      base
+    , bytestring
+    , deepseq
+    , sdl3-bindgen-sys
+    , text
+  default-language: GHC2021
+
+executable sdl3
+  main-is: Main.hs
+  other-modules:
+      Paths_sdl3
+  autogen-modules:
+      Paths_sdl3
+  hs-source-dirs:
+      example
+  ghc-options: -Wall -threaded -rtsopts -with-rtsopts=-N
+  build-depends:
+      base
+    , optparse-applicative
+    , sdl3
+  default-language: GHC2021
+
+test-suite sdl3-test
+  type: exitcode-stdio-1.0
+  main-is: Main.hs
+  other-modules:
+      Paths_sdl3
+  autogen-modules:
+      Paths_sdl3
+  hs-source-dirs:
+      test
+  ghc-options: -Wall -threaded -rtsopts -with-rtsopts=-N
+  build-depends:
+      HUnit
+    , base
+    , sdl3
+  default-language: GHC2021
