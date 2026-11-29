@@ -13,7 +13,7 @@
   # into `--extra-lib-dirs` flags, and SDL3's closure is ~470 of them, which
   # overflows the kernel's argument limit for a single gcc invocation.
   #
-  # Both problems are fixed in `bindingsOverlay` below: the source is pinned to
+  # Both problems are fixed by the `bindings` derivation below: the source is pinned to
   # 0.0.1.0 and the `sdl3` argument is substituted with `sdl3Link`, a wrapper
   # carrying only the shared object and a minimal .pc file. Substituting the
   # argument keeps the closure out of the flag expansion.
