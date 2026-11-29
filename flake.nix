@@ -34,7 +34,9 @@
     overrides = {jailbreak, ...}: {
       fin = jailbreak;
       vec = jailbreak;
-      sdl3-bindgen-sys = {enable, ...}: enable "abi-assertions";
+      # The generated ABI assertions are pinned to SDL 3.4.18, while nixpkgs
+      # ships 3.4.20; see the comment above.
+      sdl3-bindgen-sys = {disable, ...}: disable "abi-assertions";
     };
 
     cabal = {
