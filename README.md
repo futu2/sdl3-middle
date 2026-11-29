@@ -113,10 +113,15 @@ nix run .#sdl3 -- --frames 120     # windowed
 SDL_VIDEODRIVER=offscreen nix run .#sdl3 -- --frames 3   # headless
 ```
 
-The `sdl3` flake app delegates to `cabal run` inside `nix develop`, because
-the Nix build of the generated bindings cannot link in this environment (SDL3's
-propagated closure produces 474 `--extra-lib-dirs` flags, overflowing gcc's
-argument limit). `nix build .#sdl3` hits the same limit; use `cabal build`.
+`nix build .#sdl3` builds the library, executable and test suite, and the test
+suite runs as part of that build (under SDL's `offscreen` driver).
+
+Two extra flakes outputs are exposed for inspection:
+
+```sh
+nix build .#bindings   # the pinned, linkable sdl3-bindgen-sys
+nix build .#sdl3Link   # the link-only SDL3 wrapper the bindings build against
+```
 
 ## Development
 
@@ -129,58 +134,61 @@ cabal build all
 cabal test
 
 nix run .#gen-cabal  # regenerate sdl3.cabal from flake.nix (hpack)
+nix build .#sdl3     # build library + executable + tests through Nix
 ```
 
 The cabal file is **generated**: package metadata, modules, dependencies and
 extensions all live in `flake.nix`. Edit there and re-run `nix run .#gen-cabal`.
 
-Two shell details are worth knowing:
+### Why `flake.nix` builds the bindings itself
 
-- The dev shell sets `envs.dev.localDeps = false`, so local package
-  dependencies are not put into the GHC package db. hix would otherwise build
-  `sdl3-bindgen-sys` through Nix, and the version nixpkgs ships does not
-  compile with GHC 9.12. `cabal build` inside the shell takes
-  `sdl3-bindgen-sys` 0.0.1.0 from Hackage, which does.
+`packages.sdl3.overrides.sdl3-bindgen-sys` does not take the package nixpkgs
+ships, for two reasons:
+
+1. **It does not compile with GHC 9.12.** The nixpkgs version (0.0.0.2) has an
+   `SDL3.Sys.Bindgen.Runtime.CEnum` facade that re-exports names the vendored
+   runtime does not define. The Hackage release 0.0.1.0 does compile.
+2. **Even 0.0.1.0 cannot be linked when SDL3 is a normal Haskell dependency.**
+   nixpkgs turns every transitive input into an `--extra-lib-dirs` flag;
+   SDL3's closure is ~470 of them, which overflows the kernel's argument limit
+   for a single `gcc` call.
+
+The flake therefore
+
+* pins the source to `sdl3-bindgen-sys-0.0.1.0.tar.gz` from Hackage,
+* builds `sdl3Link`, a wrapper holding only `libSDL3.so`, the headers, and a
+  minimal `sdl3.pc` with no `Requires.private`, and
+* passes it as the `sdl3` argument of `callCabal2nix` — substituting the
+  argument, rather than overriding `buildInputs`, is what keeps the closure out
+  of the flag expansion.
+
+It also disables the `abi-assertions` and `optimize` Cabal flags: the baked
+layout checks were generated against SDL 3.4.18 while nixpkgs ships 3.4.20, and
+the unoptimised build iterates far faster.
+
+`cabal.project` carries the same two flags so that `cabal build` inside the dev
+shell behaves identically.
+
+### Dev shell details
+
+- `envs.dev.localDeps = false` keeps local package dependencies out of the GHC
+  package db, because the dev shell is for editing, not for building the
+  generated bindings through Nix.
 - `PKG_CONFIG_PATH` is set explicitly in `envs.dev.env`, in both its plain and
   nixpkgs' target-suffixed form, because hix shells do not run the
   `pkg-config` setup hook that would normally populate it.
+- Haskell Language Server is disabled in the shell; use `nix run .#hls`.
 
 ### Headless testing
 
-SDL's `offscreen` video driver renders without a display, which is how the test
-suite runs:
+SDL's `offscreen` video driver renders without a display. The test suite falls
+back to it automatically when `SDL_VIDEODRIVER` is unset, so it runs both
+locally and inside a Nix build:
 
 ```sh
-SDL_VIDEODRIVER=offscreen cabal test
+cabal test                              # picks offscreen automatically
+SDL_VIDEODRIVER=dummy cabal test        # or force another driver
 ```
-
-The suite exercises the live window and renderer, draws a frame, and reads the
-pixels back to check that drawing actually happened.
-
-### A note on the bindings version
-
-nixpkgs ships `sdl3-bindgen-sys` 0.0.0.2, which does not compile with GHC 9.12:
-its `SDL3.Sys.Bindgen.Runtime.CEnum` facade re-exports names the vendored
-runtime does not define. 0.0.1.0 on Hackage does compile, and that is what
-`cabal` resolves to inside the dev shell.
-
-That release is ~292 generated modules, and two of its Cabal flags need
-adjusting, so `cabal.project` carries:
-
-```cabal
-package sdl3-bindgen-sys
-  flags: -optimize -abi-assertions
-```
-
-* `-abi-assertions` — the generated ABI assertions were produced against SDL
-  3.4.18, while nixpkgs ships 3.4.20, where SDL added fields to a few event
-  structs. The assertions are a compile-time tripwire, not a requirement; this
-  library only reads fields present since SDL 3.2.
-* `-optimize` — the release build is slow, and the unoptimised one iterates far
-  faster. Drop this flag when shipping.
-
-`flake.nix` additionally jailbreaks `fin` and `vec`, whose test-only bounds the
-GHC 9.12 package set does not satisfy.
 
 ## Requirements
 

@@ -33,4 +33,9 @@ Initial release.
 - An `sdl3` demo executable: a bouncing square with an event loop, window
   resizing, and a headless `--frames` mode.
 - A test suite that runs under SDL's `offscreen` driver and checks live
-  rendering by reading pixels back.
+  rendering by reading pixels back. It selects that driver automatically when
+  `SDL_VIDEODRIVER` is unset, so it also passes inside `nix build`.
+- Nix builds of the library, executable and test suite work end to end: the
+  flake pins `sdl3-bindgen-sys` 0.0.1.0 from Hackage and substitutes a
+  link-only SDL3 wrapper for the `sdl3` argument, which keeps SDL3's ~470-entry
+  closure out of a single `gcc` command line.
