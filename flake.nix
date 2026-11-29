@@ -7,9 +7,7 @@
     hix.inputs.nixpkgs.follows = "nixpkgs";
   };
 
-  outputs = {hix, ...}: let
-    lib = hix.inputs.nixpkgs.lib;
-  in hix {
+  outputs = {hix, ...}: hix {
     base = ./.;
     name = "sdl3";
 
@@ -36,23 +34,12 @@
       };
     };
 
-    # Build corrections for the generated bindings. README, "A note on the
-    # bindings version", explains each one.
-    overrides = {jailbreak, noshared, disable, ...}: {
-      # `fin` and `vec` declare test-only bounds that the GHC 9.12 package set
-      # does not satisfy, so configuring them stops with a missing-dependency
-      # error. Their test suites are not run here.
+    # `fin` and `vec` declare test-only bounds that the GHC 9.12 package set
+    # does not satisfy, so configuring them stops with a missing-dependency
+    # error. Their test suites are not run here.
+    overrides = {jailbreak, ...}: {
       fin = jailbreak;
       vec = jailbreak;
-
-      # nixpkgs' bindings (0.0.0.2) do not compile with GHC 9.12, so the
-      # buildable path is `cabal build` in `nix develop`, which takes 0.0.1.0
-      # from Hackage. These two settings keep that path and any Nix build of
-      # the bindings themselves linkable: the release is ~292 generated
-      # modules, and a shared-library link passes every object file to gcc at
-      # once, exceeding the kernel's argument limit. The ABI assertions were
-      # baked against SDL 3.4.18 while nixpkgs ships 3.4.20.
-      sdl3-bindgen-sys = noshared (disable "abi-assertions");
     };
 
     packages.sdl3 = {
