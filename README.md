@@ -112,15 +112,22 @@ The project uses [hix](https://git.tryp.io/tek/hix) for its Nix setup, and GHC
 9.12 or newer is required.
 
 ```sh
-nix develop          # dev shell: GHC 9.12, cabal, SDL3 and its pkg-config deps
-nix run .#gen-cabal  # regenerate sdl3.cabal from flake.nix (hpack)
+nix develop          # GHC 9.12, cabal, SDL3 and its pkg-config closure
 cabal build all
 cabal test
-nix build            # build the library and executable through Nix
+
+nix run .#gen-cabal  # regenerate sdl3.cabal from flake.nix (hpack)
 ```
 
 The cabal file is **generated**: package metadata, modules, dependencies and
 extensions all live in `flake.nix`. Edit there and re-run `nix run .#gen-cabal`.
+
+The dev shell deliberately builds no local package into the GHC package db
+(`envs.dev.packages = []`). hix would otherwise build `sdl3-bindgen-sys`
+through Nix, and the version nixpkgs ships does not compile with GHC 9.12.
+`cabal build` inside the shell is the supported path: it takes
+`sdl3-bindgen-sys` 0.0.1.0 from Hackage, which does compile.
+
 
 ### Headless testing
 
@@ -136,8 +143,8 @@ pixels back to check that drawing actually happened.
 
 ### A note on the bindings version
 
-The bindings are ~292 generated modules and their Cabal flags need adjusting,
-so `cabal.project` carries two settings:
+The bindings are ~292 generated modules, and two of their Cabal flags need
+adjusting, so `cabal.project` carries:
 
 ```cabal
 package sdl3-bindgen-sys
@@ -146,14 +153,16 @@ package sdl3-bindgen-sys
 
 * `-abi-assertions` — the generated ABI assertions were produced against SDL
   3.4.18, while nixpkgs ships 3.4.20, where SDL added fields to a few event
-  structs. The assertions are a compile-time tripwire, not a requirement; the
-  high-level layer only touches fields present since SDL 3.2.
-* `-optimize` — the release build is slow and produces a link step that
-  overflows the argument limit. Drop this flag when shipping if you want the
-  extra performance and have a configured cache.
+  structs. The assertions are a compile-time tripwire, not a requirement; this
+  library only reads fields present since SDL 3.2.
+* `-optimize` — the release build is slow, and the unoptimised one iterates far
+  faster. Drop this flag when shipping.
 
-`flake.nix` additionally jailbreaks `fin` and `vec`, whose test-only bounds the
-GHC 9.12 package set does not satisfy.
+`flake.nix` additionally jailbreaks `fin` and `vec` (whose test-only bounds the
+GHC 9.12 package set does not satisfy) and turns off the bindings' shared
+library, because the generated package's link command overflows the kernel's
+argument limit.
+
 
 ## Requirements
 
