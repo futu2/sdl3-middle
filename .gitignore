@@ -1,0 +1,8 @@
+dist-newstyle/
+result
+result-*
+.direnv/
+.envrc
+*.hi
+*.o
+ops/overrides.nix

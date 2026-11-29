@@ -1,0 +1,29 @@
+-- | The high-level API, re-exported in one module.
+--
+-- @
+-- import SDL3.High
+-- @
+--
+-- brings in window creation, rendering, events, colours and geometry. The
+-- per-area modules are the better choice once a program grows; this umbrella
+-- exists so examples and small tools stay one import short.
+module SDL3.High
+  ( module SDL3.High.Color
+  , module SDL3.High.Events
+  , module SDL3.High.Geometry
+  , module SDL3.High.Init
+  , module SDL3.High.Render
+  , module SDL3.High.Window
+
+    -- * Errors
+  , SdlException
+  , sdlExceptionMessage
+  ) where
+
+import SDL3.High.Color
+import SDL3.High.Events
+import SDL3.High.Geometry
+import SDL3.High.Init
+import SDL3.High.Internal (SdlException (..))
+import SDL3.High.Render
+import SDL3.High.Window
