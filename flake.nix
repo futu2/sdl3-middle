@@ -122,7 +122,7 @@
     # build `sdl3-bindgen-sys` through Nix, and nixpkgs' 0.0.0.2 does not
     # compile with GHC 9.12. cabal builds 0.0.1.0 from Hackage instead, so
     # `cabal build` inside the shell is the supported path (see README).
-    envs.dev.packages = [];
+    # envs.dev.packages = [];
     # Haskell Language Server is a multi-gigabyte closure; fetch it on demand
     # with `nix run .#hls` instead of carrying it in every shell.
     envs.dev.hls.enable = false;
