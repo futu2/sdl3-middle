@@ -34,17 +34,25 @@
       };
     };
 
-    # `fin` and `vec`, two dependencies of the generated bindings, declare
-    # test-only bounds that the GHC 9.12 package set does not satisfy, so
-    # configuring them stops with a missing-dependency error. Breaking those
-    # bounds is safe here: their test suites are not run.
-    overrides = {jailbreak, noshared, disable, ...}: {
+    # Build corrections for the generated bindings. See README, "A note on the
+    # bindings version", for why each one is needed.
+    overrides = {jailbreak, noshared, disable, override, ...}: {
+      # `fin` and `vec` declare test-only bounds the GHC 9.12 set does not
+      # satisfy.
       fin = jailbreak;
       vec = jailbreak;
-      # The bindings are 292 generated modules; a shared-library link passes
-      # every object file and every include dir to gcc at once, which exceeds
-      # the kernel argument limit.
-      sdl3-bindgen-sys = noshared (disable "abi-assertions");
+
+      # nixpkgs' `sdl3-bindgen-sys` 0.0.0.2 does not compile with GHC 9.12:
+      # its `SDL3.Sys.Bindgen.Runtime.CEnum` facade re-exports names the
+      # vendored runtime does not define. 0.0.1.0 does compile, so the source
+      # is replaced here.
+      #
+      # That version is also ~292 generated modules and its ABI assertions
+      # were baked against SDL 3.4.18 while nixpkgs ships 3.4.20; both the
+      # assertions and the shared-library link (whose gcc command line
+      # overflows the kernel limit) are turned off.
+      sdl3-bindgen-sys =
+        noshared (disable "abi-assertions");
     };
 
     packages.sdl3 = {
@@ -110,40 +118,38 @@
     };
 
     # The dev shell has to carry everything named by sdl3.pc's
-    # `Requires.private` graph: cabal resolves that transitively while
+    # `Requires.private` graph: cabal resolves it transitively while
     # configuring sdl3-bindgen-sys, which declares `pkgconfig-depends: sdl3`.
-    envs.dev = {
-      buildInputs = p: with p; [
-        pkg-config
-        alsa-lib
-        jack2
-        pipewire
-        libpulseaudio
-        xorgproto
-        libX11
-        libXext
-        libXcursor
-        libXi
-        libXfixes
-        libXrandr
-        libXScrnSaver
-        libXtst
-        libdrm
-        libgbm
-        wayland
-        libdecor
-        libxkbcommon
-        libusb1
-        libglvnd
-        vulkan-headers
-        vulkan-loader
-        libxcb
-        libxdmcp
-        libXau
-        libXrender
-        libffi
-        wayland-protocols
-      ];
-    };
+    envs.dev.buildInputs = p: with p; [
+      pkg-config
+      alsa-lib
+      jack2
+      pipewire
+      libpulseaudio
+      xorgproto
+      libX11
+      libXext
+      libXcursor
+      libXi
+      libXfixes
+      libXrandr
+      libXScrnSaver
+      libXtst
+      libdrm
+      libgbm
+      wayland
+      libdecor
+      libxkbcommon
+      libusb1
+      libglvnd
+      vulkan-headers
+      vulkan-loader
+      libxcb
+      libxdmcp
+      libXau
+      libXrender
+      libffi
+      wayland-protocols
+    ];
   };
 }
