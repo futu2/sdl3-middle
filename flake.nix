@@ -53,7 +53,7 @@
           "text"
           "deepseq"
         ];
-        extensions = [
+        default-extensions = [
           "BlockArguments"
           "DataKinds"
           "DeriveAnyClass"
@@ -75,14 +75,14 @@
         enable = true;
         source-dirs = "example";
         dependencies = ["sdl3" "optparse-applicative"];
-        extensions = ["BlockArguments" "DerivingStrategies" "LambdaCase" "NamedFieldPuns" "OverloadedStrings" "RecordWildCards"];
+        default-extensions = ["BlockArguments" "DerivingStrategies" "LambdaCase" "NamedFieldPuns" "OverloadedStrings" "RecordWildCards"];
       };
 
       test = {
         enable = true;
         source-dirs = "test";
         dependencies = ["sdl3" "HUnit"];
-        extensions = ["BlockArguments" "ImportQualifiedPost" "LambdaCase" "NamedFieldPuns" "OverloadedStrings" "RecordWildCards"];
+        default-extensions = ["BlockArguments" "ImportQualifiedPost" "LambdaCase" "NamedFieldPuns" "OverloadedStrings" "RecordWildCards"];
       };
     };
 
