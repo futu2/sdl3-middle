@@ -118,11 +118,12 @@
     };
 
     # The dev shell carries the toolchain and SDL3's dependency closure, but
-    # deliberately builds no local package into the GHC package db: hix would
-    # build `sdl3-bindgen-sys` through Nix, and nixpkgs' 0.0.0.2 does not
-    # compile with GHC 9.12. cabal builds 0.0.1.0 from Hackage instead, so
-    # `cabal build` inside the shell is the supported path (see README).
-    envs.dev.packages = ["sdl3"];
+    # does not put local package dependencies into the GHC package db: that
+    # would make hix build `sdl3-bindgen-sys` through Nix, and nixpkgs'
+    # 0.0.0.2 does not compile with GHC 9.12. `cabal build` inside the shell
+    # takes 0.0.1.0 from Hackage instead, which is the supported path (see
+    # README).
+    envs.dev.localDeps = false;
     # Haskell Language Server is a multi-gigabyte closure; fetch it on demand
     # with `nix run .#hls` instead of carrying it in every shell.
     envs.dev.hls.enable = false;
