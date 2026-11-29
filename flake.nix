@@ -41,7 +41,7 @@
       # sections the final `gcc` invocation exceeds the kernel's argument
       # limit. Turning split sections off keeps the link command short.
       sdl3-bindgen-sys =
-        override (old: {enableSplitSections = false;})
+        override (old: {enableDeadCodeElimination = false;})
         (disable "abi-assertions");
     };
 
