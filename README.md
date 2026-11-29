@@ -128,7 +128,6 @@ through Nix, and the version nixpkgs ships does not compile with GHC 9.12.
 `cabal build` inside the shell is the supported path: it takes
 `sdl3-bindgen-sys` 0.0.1.0 from Hackage, which does compile.
 
-
 ### Headless testing
 
 SDL's `offscreen` video driver renders without a display, which is how the test
@@ -162,7 +161,6 @@ package sdl3-bindgen-sys
 GHC 9.12 package set does not satisfy) and turns off the bindings' shared
 library, because the generated package's link command overflows the kernel's
 argument limit.
-
 
 ## Requirements
 
