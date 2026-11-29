@@ -34,25 +34,24 @@
       };
     };
 
-    # Build corrections for the generated bindings. See README, "A note on the
-    # bindings version", for why each one is needed.
-    overrides = {jailbreak, noshared, disable, override, ...}: {
-      # `fin` and `vec` declare test-only bounds the GHC 9.12 set does not
-      # satisfy.
+    # Build corrections for the generated bindings. README, "A note on the
+    # bindings version", explains each one.
+    overrides = {jailbreak, noshared, disable, ...}: {
+      # `fin` and `vec` declare test-only bounds that the GHC 9.12 package set
+      # does not satisfy, so configuring them stops with a missing-dependency
+      # error. Their test suites are not run here.
       fin = jailbreak;
       vec = jailbreak;
 
-      # nixpkgs' `sdl3-bindgen-sys` 0.0.0.2 does not compile with GHC 9.12:
-      # its `SDL3.Sys.Bindgen.Runtime.CEnum` facade re-exports names the
-      # vendored runtime does not define. 0.0.1.0 does compile, so the source
-      # is replaced here.
+      # The bindings are 292 generated modules. A shared-library link passes
+      # every object file and include directory to gcc at once, exceeding the
+      # kernel's argument limit; `noshared` keeps the link static.
       #
-      # That version is also ~292 generated modules and its ABI assertions
-      # were baked against SDL 3.4.18 while nixpkgs ships 3.4.20; both the
-      # assertions and the shared-library link (whose gcc command line
-      # overflows the kernel limit) are turned off.
-      sdl3-bindgen-sys =
-        noshared (disable "abi-assertions");
+      # Their ABI assertions were baked against SDL 3.4.18, while nixpkgs
+      # ships 3.4.20, which added fields to a few event structs. The
+      # assertions are a compile-time tripwire, not a requirement: this
+      # library only reads fields present since SDL 3.2.
+      sdl3-bindgen-sys = noshared (disable "abi-assertions");
     };
 
     packages.sdl3 = {
