@@ -69,6 +69,7 @@ resources.
 | `SDL3.High.Events` | `Event`, polling, `Key`, window event types |
 | `SDL3.High.Color` | `Color`, `FColor`, a named palette, pixel formats |
 | `SDL3.High.Geometry` | `Point`, `Size`, `Rect`, `FRect`, display bounds |
+| `SDL3.High.Time` | `now`, `nanosSince`, `limitFrameRate`, sleeping, unit conversions |
 
 ## Events
 
@@ -109,9 +110,16 @@ though it synchronises with the GPU, so keep it out of the frame loop.
 ## Running the demo
 
 ```sh
-nix run .#sdl3 -- --frames 120     # windowed
+nix run .#sdl3                             # animated bouncing square
+nix run .#sdl3 -- --fps 30 --width 1024    # cap the frame rate / resize
+nix run .#sdl3 -- --frames 120             # exit after 120 frames
 SDL_VIDEODRIVER=offscreen nix run .#sdl3 -- --frames 3   # headless
 ```
+
+The loop is frame-rate limited (`--fps`, default 60, `0` for unlimited) and
+integrates real elapsed time, so the square moves at the same speed no matter
+how fast the machine renders. The window title shows the frame count and the
+current rate. Press `Esc` or close the window to quit.
 
 `nix build .#sdl3` builds the library, executable and test suite, and the test
 suite runs as part of that build (under SDL's `offscreen` driver).
@@ -122,6 +130,7 @@ Two extra flakes outputs are exposed for inspection:
 nix build .#bindings   # the pinned, linkable sdl3-bindgen-sys
 nix build .#sdl3Link   # the link-only SDL3 wrapper the bindings build against
 ```
+
 
 ## Development
 

@@ -25,13 +25,17 @@ Initial release.
   drains.
 - `SDL3.High.Color`: `Color` and `FColor`, a named palette, colour blending and
   luminance, and named pixel formats.
+- `SDL3.High.Time`: a monotonic clock (`now`, `nanosSince`), frame pacing
+  (`limitFrameRate`, `frameDelay`), sleeping, and second/millisecond
+  conversions.
 - `SDL3.High.Geometry`: `Point`, `FPoint`, `Size`, `Rect` and `FRect` with
   containment, intersection and union, conversions to and from SDL's structs,
   and display enumeration with bounds.
 - Errors are reported as `SdlException`, carrying SDL's message text, instead
   of status `Bool`s.
 - An `sdl3` demo executable: a bouncing square with an event loop, window
-  resizing, and a headless `--frames` mode.
+  resizing, frame-rate limiting, elapsed-time motion, and a headless `--frames`
+  mode.
 - A test suite that runs under SDL's `offscreen` driver and checks live
   rendering by reading pixels back. It selects that driver automatically when
   `SDL_VIDEODRIVER` is unset, so it also passes inside `nix build`.
