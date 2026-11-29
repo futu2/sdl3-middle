@@ -1,5 +1,5 @@
 {
-xdescription = "sdl3 — high-level, idiomatic Haskell bindings to SDL3";
+  description = "sdl3 — high-level, idiomatic Haskell bindings to SDL3";
 
   inputs = {
     nixpkgs.url = "github:nixos/nixpkgs/nixos-unstable";
