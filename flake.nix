@@ -38,33 +38,21 @@
 
     # Build corrections for the generated bindings. README, "A note on the
     # bindings version", explains each one.
-    overrides = {jailbreak, noshared, disable, overrideAttrs, ...}: {
+    overrides = {jailbreak, noshared, disable, ...}: {
       # `fin` and `vec` declare test-only bounds that the GHC 9.12 package set
       # does not satisfy, so configuring them stops with a missing-dependency
       # error. Their test suites are not run here.
       fin = jailbreak;
       vec = jailbreak;
 
-      # nixpkgs ships bindings 0.0.0.2, which do not compile with GHC 9.12: its
-      # `SDL3.Sys.Bindgen.Runtime.CEnum` facade re-exports names the vendored
-      # runtime does not define. 0.0.1.0 on Hackage does compile, so its source
-      # replaces the nixpkgs one.
-      #
-      # That release is ~292 generated modules: a shared-library link passes
-      # every object file and include directory to gcc at once, exceeding the
-      # kernel's argument limit, so `noshared` keeps it static. Its ABI
-      # assertions were baked against SDL 3.4.18, while nixpkgs ships 3.4.20,
-      # which added fields to a few event structs; the assertions are a
-      # compile-time tripwire, not a requirement, and this library only reads
-      # fields present since SDL 3.2.
-      sdl3-bindgen-sys =
-        noshared (disable "abi-assertions" (overrideAttrs (old: {
-          version = "0.0.1.0";
-          src = hix.inputs.nixpkgs.legacyPackages.x86_64-linux.fetchurl {
-            url = "https://hackage.haskell.org/package/sdl3-bindgen-sys-0.0.1.0/sdl3-bindgen-sys-0.0.1.0.tar.gz";
-            sha256 = "sha256-IFXywepYO0pPeYZdG0SiT7COAltHo+4yBNHr57eMNEQ=";
-          };
-        })));
+      # nixpkgs' bindings (0.0.0.2) do not compile with GHC 9.12, so the
+      # buildable path is `cabal build` in `nix develop`, which takes 0.0.1.0
+      # from Hackage. These two settings keep that path and any Nix build of
+      # the bindings themselves linkable: the release is ~292 generated
+      # modules, and a shared-library link passes every object file to gcc at
+      # once, exceeding the kernel's argument limit. The ABI assertions were
+      # baked against SDL 3.4.18 while nixpkgs ships 3.4.20.
+      sdl3-bindgen-sys = noshared (disable "abi-assertions");
     };
 
     packages.sdl3 = {
