@@ -122,11 +122,16 @@ nix run .#gen-cabal  # regenerate sdl3.cabal from flake.nix (hpack)
 The cabal file is **generated**: package metadata, modules, dependencies and
 extensions all live in `flake.nix`. Edit there and re-run `nix run .#gen-cabal`.
 
-The dev shell deliberately builds no local package into the GHC package db
-(`envs.dev.packages = []`). hix would otherwise build `sdl3-bindgen-sys`
-through Nix, and the version nixpkgs ships does not compile with GHC 9.12.
-`cabal build` inside the shell is the supported path: it takes
-`sdl3-bindgen-sys` 0.0.1.0 from Hackage, which does compile.
+Two shell details are worth knowing:
+
+- The dev shell deliberately builds no local package into the GHC package db
+  (`envs.dev.packages = []`). hix would otherwise build `sdl3-bindgen-sys`
+  through Nix, and the version nixpkgs ships does not compile with GHC 9.12.
+  `cabal build` inside the shell takes `sdl3-bindgen-sys` 0.0.1.0 from
+  Hackage, which does.
+- `PKG_CONFIG_PATH` is set explicitly in `envs.dev.env`, in both its plain and
+  nixpkgs' target-suffixed form, because hix shells do not run the
+  `pkg-config` setup hook that would normally populate it.
 
 ### Headless testing
 
