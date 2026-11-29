@@ -106,6 +106,18 @@ withRenderer window \renderer -> do
 `readPixel` reads the current target back — useful for screenshots and tests,
 though it synchronises with the GPU, so keep it out of the frame loop.
 
+## Running the demo
+
+```sh
+nix run .#sdl3 -- --frames 120     # windowed
+SDL_VIDEODRIVER=offscreen nix run .#sdl3 -- --frames 3   # headless
+```
+
+The `sdl3` flake app delegates to `cabal run` inside `nix develop`, because
+the Nix build of the generated bindings cannot link in this environment (SDL3's
+propagated closure produces 474 `--extra-lib-dirs` flags, overflowing gcc's
+argument limit). `nix build .#sdl3` hits the same limit; use `cabal build`.
+
 ## Development
 
 The project uses [hix](https://git.tryp.io/tek/hix) for its Nix setup, and GHC
