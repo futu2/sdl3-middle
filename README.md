@@ -147,7 +147,12 @@ pixels back to check that drawing actually happened.
 
 ### A note on the bindings version
 
-The bindings are ~292 generated modules, and two of their Cabal flags need
+nixpkgs ships `sdl3-bindgen-sys` 0.0.0.2, which does not compile with GHC 9.12:
+its `SDL3.Sys.Bindgen.Runtime.CEnum` facade re-exports names the vendored
+runtime does not define. 0.0.1.0 on Hackage does compile, and that is what
+`cabal` resolves to inside the dev shell.
+
+That release is ~292 generated modules, and two of its Cabal flags need
 adjusting, so `cabal.project` carries:
 
 ```cabal
@@ -162,10 +167,8 @@ package sdl3-bindgen-sys
 * `-optimize` — the release build is slow, and the unoptimised one iterates far
   faster. Drop this flag when shipping.
 
-`flake.nix` additionally jailbreaks `fin` and `vec` (whose test-only bounds the
-GHC 9.12 package set does not satisfy) and turns off the bindings' shared
-library, because the generated package's link command overflows the kernel's
-argument limit.
+`flake.nix` additionally jailbreaks `fin` and `vec`, whose test-only bounds the
+GHC 9.12 package set does not satisfy.
 
 ## Requirements
 
