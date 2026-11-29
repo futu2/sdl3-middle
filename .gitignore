@@ -6,3 +6,4 @@ result-*
 *.hi
 *.o
 ops/overrides.nix
+cabal.project.local

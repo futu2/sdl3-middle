@@ -51,7 +51,6 @@ import Foreign.C.String (CString)
 import Foreign.C.Types (CChar, CInt)
 import Foreign.Ptr (Ptr, nullPtr)
 import Foreign.Storable (peek)
-import Prelude hiding (nullPtr)
 
 import SDL3.Sys.Error qualified as SDL
 

@@ -16,8 +16,6 @@ maintainer:     sdl3 contributors
 copyright:      2026 sdl3 contributors
 license:        BSD-3-Clause
 build-type:     Simple
-tested-with:
-    GHC == 9.12.*
 extra-source-files:
     README.md
     CHANGELOG.md

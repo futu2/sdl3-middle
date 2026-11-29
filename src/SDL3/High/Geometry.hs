@@ -51,7 +51,7 @@ import Control.DeepSeq (NFData)
 import Data.Int (Int32)
 import GHC.Generics (Generic)
 import Foreign.Marshal.Alloc (alloca)
-import Foreign.Marshal.Array (allocaArray, peekArray)
+import Foreign.Marshal.Array (peekArray)
 import Foreign.Storable (peek)
 
 import SDL3.High.Internal (check, fromCInt, throwSdl)

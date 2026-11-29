@@ -8,10 +8,8 @@
 -- the test suite exercises rendering without a display.
 module Main (main) where
 
-import Data.Int (Int32)
 import Data.IORef
 import Options.Applicative
-import Prelude hiding (init, quit)
 
 import SDL3.High
 

@@ -31,6 +31,12 @@ module SDL3.High.Color
 
     -- * Pixel formats
   , PixelFormat (..)
+  , rgba8888
+  , argb8888
+  , abgr8888
+  , bgra8888
+  , rgb888
+  , rgb565
   , formatName
   , formatDetails
   , mapColor
@@ -44,7 +50,6 @@ module SDL3.High.Color
 
 import Data.Text (Text)
 import Data.Word (Word8, Word32)
-import Foreign.Marshal.Alloc (alloca)
 import Foreign.Ptr (nullPtr)
 import Foreign.Storable (peek)
 

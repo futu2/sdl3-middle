@@ -38,9 +38,13 @@
     # test-only bounds that the GHC 9.12 package set does not satisfy, so
     # configuring them stops with a missing-dependency error. Breaking those
     # bounds is safe here: their test suites are not run.
-    overrides = {jailbreak, ...}: {
+    overrides = {jailbreak, noshared, disable, ...}: {
       fin = jailbreak;
       vec = jailbreak;
+      # The bindings are 292 generated modules; a shared-library link passes
+      # every object file and every include dir to gcc at once, which exceeds
+      # the kernel argument limit.
+      sdl3-bindgen-sys = noshared (disable "abi-assertions");
     };
 
     packages.sdl3 = {

@@ -25,14 +25,13 @@ module SDL3.High.Init
   , versionText
   ) where
 
-import Control.Exception (bracket, bracket_, finally)
+import Control.Exception (bracket, bracket_)
 import Data.Bits ((.|.))
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Version (Version (..))
-import Prelude hiding (init, quit)
 
-import SDL3.High.Internal (check, check_, constPtr, withText3)
+import SDL3.High.Internal (check, constPtr, withText3)
 import SDL3.Sys.Init qualified as SDL
 import SDL3.Sys.Main qualified as SDL.Main
 import SDL3.Sys.Version qualified as SDL

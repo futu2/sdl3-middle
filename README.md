@@ -136,12 +136,24 @@ pixels back to check that drawing actually happened.
 
 ### A note on the bindings version
 
-nixpkgs currently pins `sdl3-bindgen-sys` 0.0.0.2, whose build-time ABI
-assertions were generated against SDL 3.4.18 while nixpkgs ships 3.4.20 — SDL
-added fields to a few event structs in between. `flake.nix` therefore disables
-the `abi-assertions` flag and jailbreaks `fin` and `vec`, whose test-only
-bounds the GHC 9.12 package set does not satisfy. The high-level layer only
-touches fields present since SDL 3.2.
+The bindings are ~292 generated modules and their Cabal flags need adjusting,
+so `cabal.project` carries two settings:
+
+```cabal
+package sdl3-bindgen-sys
+  flags: -optimize -abi-assertions
+```
+
+* `-abi-assertions` — the generated ABI assertions were produced against SDL
+  3.4.18, while nixpkgs ships 3.4.20, where SDL added fields to a few event
+  structs. The assertions are a compile-time tripwire, not a requirement; the
+  high-level layer only touches fields present since SDL 3.2.
+* `-optimize` — the release build is slow and produces a link step that
+  overflows the argument limit. Drop this flag when shipping if you want the
+  extra performance and have a configured cache.
+
+`flake.nix` additionally jailbreaks `fin` and `vec`, whose test-only bounds the
+GHC 9.12 package set does not satisfy.
 
 ## Requirements
 

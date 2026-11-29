@@ -1,0 +1,6 @@
+packages: .
+
+-- The bindings are ~292 generated modules; without this the final link step
+-- exceeds the kernel's argument limit.
+package sdl3-bindgen-sys
+  flags: -optimize -abi-assertions
