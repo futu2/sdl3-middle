@@ -7,7 +7,9 @@
     hix.inputs.nixpkgs.follows = "nixpkgs";
   };
 
-  outputs = {hix, ...}: hix {
+  outputs = {hix, ...}: let
+    lib = hix.inputs.nixpkgs.lib;
+  in hix {
     base = ./.;
     name = "sdl3";
 
@@ -126,9 +128,9 @@
     # with `nix run .#hls` instead of carrying it in every shell.
     envs.dev.hls.enable = false;
 
-    # It also carries everything named by sdl3.pc's
-    # `Requires.private` graph: cabal resolves it transitively while
-    # configuring sdl3-bindgen-sys, which declares `pkgconfig-depends: sdl3`.
+    # It also carries everything named by sdl3.pc's `Requires.private` graph:
+    # cabal resolves it transitively while configuring sdl3-bindgen-sys, which
+    # declares `pkgconfig-depends: sdl3`.
     envs.dev.buildInputs = p: with p; [
       pkg-config
       alsa-lib
@@ -160,22 +162,23 @@
       libffi
       wayland-protocols
     ];
-    # `pkg-config`'s setup hook does not run in a hix shell, so PKG_CONFIG_PATH
-    # is assembled here from the `dev` outputs of this shell's own closure.
-    # cabal needs sdl3.pc and everything its `Requires.private` names in order
-    # to configure sdl3-bindgen-sys.
-    envs.dev.code = ''
-      for out in $buildInputs $nativeBuildInputs; do
-        for dir in "$out/lib/pkgconfig" "$out/share/pkgconfig"; do
-          if [ -d "$dir" ]; then
-            case ":$PKG_CONFIG_PATH:" in
-              *":$dir:"*) ;;
-              *) PKG_CONFIG_PATH="$dir:$PKG_CONFIG_PATH" ;;
-            esac
-          fi
-        done
-      done
-      export PKG_CONFIG_PATH
-    '';
+
+    # `pkg-config`'s setup hook does not run inside a hix shell, so the search
+    # path for sdl3.pc and the libraries its `Requires.private` names is
+    # computed here and exported directly. nixpkgs' pkg-config wrapper
+    # replaces PKG_CONFIG_PATH with a target-suffixed variable, so both are set.
+    envs.dev.env = let
+      p = hix.inputs.nixpkgs.legacyPackages.x86_64-linux;
+      inputs = with p; [
+        sdl3 alsa-lib jack2 pipewire libpulseaudio xorgproto libX11 libXext
+        libXcursor libXi libXfixes libXrandr libXScrnSaver libXtst libdrm
+        libgbm wayland libdecor libxkbcommon libusb1 libglvnd vulkan-headers
+        vulkan-loader libxcb libxdmcp libXau libXrender libffi wayland-protocols
+      ];
+      path = p.lib.makeSearchPathOutput "dev" "lib/pkgconfig" inputs;
+    in {
+      PKG_CONFIG_PATH = path;
+      PKG_CONFIG_PATH_x86_64_unknown_linux_gnu = path;
+    };
   };
 }
