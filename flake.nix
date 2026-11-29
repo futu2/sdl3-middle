@@ -31,13 +31,14 @@
     #   nixpkgs ships 3.4.20, where SDL added fields to a few event structs.
     #   The assertions refuse to configure, so they are switched off; the
     #   high-level layer only reads fields that exist in 3.2 and later.
-    overrides = {jailbreak, ...}: {
+    overrides = {jailbreak, disable, ...}: {
       fin = jailbreak;
       vec = jailbreak;
       # The generated ABI assertions are pinned to SDL 3.4.18, while nixpkgs
       # ships 3.4.20; see the comment above.
-      sdl3-bindgen-sys = {disable, ...}: disable "abi-assertions";
+      sdl3-bindgen-sys = disable "abi-assertions";
     };
+
 
     cabal = {
       license = "BSD-3-Clause";
