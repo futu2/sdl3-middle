@@ -1,5 +1,36 @@
 # Changelog
 
-## 0.1.0.0
+All notable changes to this project are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
+adheres to the [Haskell Package Versioning Policy](https://pvp.haskell.org).
 
-- Initial release.
+## [0.1.0.0] — 2026-11-29
+
+Initial release.
+
+### Added
+
+- `SDL3.High.Init`: `withSdl` session bracketing, a `Subsystem` enumeration,
+  app metadata registration, and linked-version reporting.
+- `SDL3.High.Window`: a `Window` handle with bracketed lifetime, a record-based
+  `WindowConfig`, typed window flags, and size, position, title, visibility,
+  fullscreen and window-ID operations.
+- `SDL3.High.Render`: a `Renderer` with bracketed lifetime, colour-clearing,
+  points, lines, rectangles and batched rectangle drawing, clipping,
+  blend-mode selection, logical presentation, VSync control, output-size
+  queries, and pixel readback for screenshots and tests.
+- `SDL3.High.Events`: `pollEvent` / `pollEvents`, `waitEvent`, and a typed
+  `Event` decoded from SDL's union, covering quit, key, mouse, wheel, text and
+  window events. Unmodelled events surface as `Other` so the queue always
+  drains.
+- `SDL3.High.Color`: `Color` and `FColor`, a named palette, colour blending and
+  luminance, and named pixel formats.
+- `SDL3.High.Geometry`: `Point`, `FPoint`, `Size`, `Rect` and `FRect` with
+  containment, intersection and union, conversions to and from SDL's structs,
+  and display enumeration with bounds.
+- Errors are reported as `SdlException`, carrying SDL's message text, instead
+  of status `Bool`s.
+- An `sdl3` demo executable: a bouncing square with an event loop, window
+  resizing, and a headless `--frames` mode.
+- A test suite that runs under SDL's `offscreen` driver and checks live
+  rendering by reading pixels back.

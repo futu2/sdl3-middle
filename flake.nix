@@ -31,13 +31,20 @@
     #   nixpkgs ships 3.4.20, where SDL added fields to a few event structs.
     #   The assertions refuse to configure, so they are switched off; the
     #   high-level layer only reads fields that exist in 3.2 and later.
-    overrides = {jailbreak, disable, ...}: {
+    overrides = {jailbreak, disable, override, ...}: {
       fin = jailbreak;
       vec = jailbreak;
       # The generated ABI assertions are pinned to SDL 3.4.18, while nixpkgs
       # ships 3.4.20; see the comment above.
-      sdl3-bindgen-sys = disable "abi-assertions";
+      #
+      # The package is also 292 modules of generated code, and with split
+      # sections the final `gcc` invocation exceeds the kernel's argument
+      # limit. Turning split sections off keeps the link command short.
+      sdl3-bindgen-sys =
+        override (old: {splitSections = false;})
+        (disable "abi-assertions");
     };
+
 
 
     cabal = {
