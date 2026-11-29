@@ -15,6 +15,7 @@
     compiler = "ghc912";
     ghcVersions = ["ghc912"];
     compat.enable = false;
+    systems = ["x86_64-linux"];
     ifd = false;
 
     cabal = {
