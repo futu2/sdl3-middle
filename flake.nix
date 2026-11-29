@@ -38,22 +38,33 @@
 
     # Build corrections for the generated bindings. README, "A note on the
     # bindings version", explains each one.
-    overrides = {jailbreak, noshared, disable, ...}: {
+    overrides = {jailbreak, noshared, disable, overrideAttrs, ...}: {
       # `fin` and `vec` declare test-only bounds that the GHC 9.12 package set
       # does not satisfy, so configuring them stops with a missing-dependency
       # error. Their test suites are not run here.
       fin = jailbreak;
       vec = jailbreak;
 
-      # The bindings are 292 generated modules. A shared-library link passes
-      # every object file and include directory to gcc at once, exceeding the
-      # kernel's argument limit; `noshared` keeps the link static.
+      # nixpkgs ships bindings 0.0.0.2, which do not compile with GHC 9.12: its
+      # `SDL3.Sys.Bindgen.Runtime.CEnum` facade re-exports names the vendored
+      # runtime does not define. 0.0.1.0 on Hackage does compile, so its source
+      # replaces the nixpkgs one.
       #
-      # Their ABI assertions were baked against SDL 3.4.18, while nixpkgs
-      # ships 3.4.20, which added fields to a few event structs. The
-      # assertions are a compile-time tripwire, not a requirement: this
-      # library only reads fields present since SDL 3.2.
-      sdl3-bindgen-sys = noshared (disable "abi-assertions");
+      # That release is ~292 generated modules: a shared-library link passes
+      # every object file and include directory to gcc at once, exceeding the
+      # kernel's argument limit, so `noshared` keeps it static. Its ABI
+      # assertions were baked against SDL 3.4.18, while nixpkgs ships 3.4.20,
+      # which added fields to a few event structs; the assertions are a
+      # compile-time tripwire, not a requirement, and this library only reads
+      # fields present since SDL 3.2.
+      sdl3-bindgen-sys =
+        noshared (disable "abi-assertions" (overrideAttrs (old: {
+          version = "0.0.1.0";
+          src = hix.inputs.nixpkgs.legacyPackages.x86_64-linux.fetchurl {
+            url = "https://hackage.haskell.org/package/sdl3-bindgen-sys-0.0.1.0/sdl3-bindgen-sys-0.0.1.0.tar.gz";
+            sha256 = "sha256-IFXywepYO0pPeYZdG0SiT7COAltHo+4yBNHr57eMNEQ=";
+          };
+        })));
     };
 
     packages.sdl3 = {
