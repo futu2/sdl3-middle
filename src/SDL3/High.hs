@@ -4,7 +4,7 @@
 -- import SDL3.High
 -- @
 --
--- brings in window creation, rendering, events, colours and geometry. The
+-- brings in window creation, rendering, events, colours, geometry and timing. The
 -- per-area modules are the better choice once a program grows; this umbrella
 -- exists so examples and small tools stay one import short.
 module SDL3.High
@@ -14,6 +14,7 @@ module SDL3.High
   , module SDL3.High.Init
   , module SDL3.High.Render
   , module SDL3.High.Window
+  , module SDL3.High.Time
 
     -- * Errors
   , SdlException
@@ -26,4 +27,5 @@ import SDL3.High.Geometry
 import SDL3.High.Init
 import SDL3.High.Internal (SdlException (..))
 import SDL3.High.Render
+import SDL3.High.Time
 import SDL3.High.Window

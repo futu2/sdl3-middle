@@ -30,6 +30,7 @@ library
       SDL3.High.Init
       SDL3.High.Internal
       SDL3.High.Render
+      SDL3.High.Time
       SDL3.High.Window
   other-modules:
       Paths_sdl3
@@ -59,6 +60,7 @@ library
     , deepseq
     , sdl3-bindgen-sys
     , text
+    , time
   default-language: GHC2021
 
 executable sdl3
@@ -81,6 +83,8 @@ executable sdl3
       base
     , optparse-applicative
     , sdl3
+    , text
+    , time
   default-language: GHC2021
 
 test-suite sdl3-test

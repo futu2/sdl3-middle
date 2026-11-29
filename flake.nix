@@ -116,6 +116,7 @@
             "sdl3-bindgen-sys"
             "bytestring"
             "text"
+            "time"
             "deepseq"
           ];
           default-extensions = [
@@ -139,7 +140,7 @@
         executable = {
           enable = true;
           source-dirs = "example";
-          dependencies = ["sdl3" "optparse-applicative"];
+          dependencies = ["sdl3" "optparse-applicative" "text" "time"];
           default-extensions = [
             "BlockArguments"
             "DerivingStrategies"
