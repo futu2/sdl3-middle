@@ -4,8 +4,9 @@ module Main (main) where
 
 import Control.Exception (try)
 import Data.Either (isLeft)
-import Prelude hiding (init, quit)
+import System.Environment (lookupEnv, setEnv)
 import System.Exit (exitFailure)
+import Prelude hiding (init, quit)
 import Test.HUnit
 
 import SDL3.High
@@ -13,8 +14,21 @@ import SDL3.High.Internal (SdlException, failWith)
 
 main :: IO ()
 main = do
+  -- The suite renders for real, so it needs a video driver. Prefer whatever
+  -- the caller chose, but fall back to SDL's offscreen driver so it also runs
+  -- where no display exists (CI, Nix builds).
+  setupVideoDriver
   counts <- runTestTT tests
   if errors counts + failures counts == 0 then pure () else exitFailure
+
+-- | Use @SDL_VIDEODRIVER@ if it is set, otherwise select @offscreen@.
+setupVideoDriver :: IO ()
+setupVideoDriver = do
+  current <- lookupEnv "SDL_VIDEODRIVER"
+  case current of
+    Just _ -> pure ()
+    Nothing -> setEnv "SDL_VIDEODRIVER" "offscreen"
+
 
 tests :: Test
 tests =
