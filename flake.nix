@@ -7,7 +7,21 @@
     hix.inputs.nixpkgs.follows = "nixpkgs";
   };
 
-  outputs = {hix, ...}: hix {
+  # hix' generated Nix build cannot link the generated bindings in this
+  # environment: SDL3's propagated closure contributes 474 `--extra-lib-dirs`
+  # flags to one gcc invocation, which exceeds the kernel's argument limit.
+  # `cabal build` inside the dev shell does link, so the demo app runs that
+  # instead of duplicating a build path that cannot work here.
+  outputs = {hix, ...}: let
+    demoApp = system: let
+      pkgs = hix.inputs.nixpkgs.legacyPackages.${system};
+    in {
+      type = "app";
+      program = "${pkgs.writeShellScriptBin "sdl3-demo" ''
+        exec ${pkgs.nix}/bin/nix develop --command cabal run -v0 sdl3 -- "$@"
+      ''}/bin/sdl3-demo";
+    };
+    project = hix {
     base = ./.;
     name = "sdl3";
 
@@ -167,5 +181,12 @@
       PKG_CONFIG_PATH = path;
       PKG_CONFIG_PATH_x86_64_unknown_linux_gnu = path;
     };
+  };
+  in project // {
+    # `nix run` executes the demo through the dev shell, because the Nix build
+    # of the generated bindings cannot link here (see the comment above).
+    apps = builtins.mapAttrs
+      (system: apps: apps // {sdl3 = demoApp system;})
+      project.apps;
   };
 }
