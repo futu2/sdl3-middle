@@ -25,8 +25,6 @@ module SDL3.High.Render
   , RendererHandle
   , rendererHandle
 
-    -- * Surfaces
-
     -- * Frames
   , clear
   , setDrawColor
