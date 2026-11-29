@@ -6,20 +6,54 @@ cabal-version: 2.2
 
 name:           sdl3
 version:        0.1.0.0
+synopsis:       High-level, idiomatic Haskell bindings to SDL3
 description:    See https://hackage.haskell.org/package/sdl3/docs/Sdl3.html
+category:       Graphics
+homepage:       https://github.com/sdl3-hs/sdl3
+bug-reports:    https://github.com/sdl3-hs/sdl3/issues
 author:         sdl3 contributors
 maintainer:     sdl3 contributors
 copyright:      2026 sdl3 contributors
 license:        BSD-3-Clause
 build-type:     Simple
+tested-with:
+    GHC == 9.12.*
+extra-source-files:
+    README.md
+    CHANGELOG.md
 
 library
+  exposed-modules:
+      SDL3
+      SDL3.High
+      SDL3.High.Color
+      SDL3.High.Events
+      SDL3.High.Geometry
+      SDL3.High.Init
+      SDL3.High.Internal
+      SDL3.High.Render
+      SDL3.High.Window
   other-modules:
       Paths_sdl3
   autogen-modules:
       Paths_sdl3
   hs-source-dirs:
-      lib
+      src
+  default-extensions:
+      BlockArguments
+      DataKinds
+      DeriveAnyClass
+      DeriveGeneric
+      DerivingStrategies
+      GeneralisedNewtypeDeriving
+      ImportQualifiedPost
+      LambdaCase
+      NamedFieldPuns
+      OverloadedStrings
+      RecordWildCards
+      ScopedTypeVariables
+      TupleSections
+      TypeApplications
   ghc-options: -Wall
   build-depends:
       base
@@ -37,6 +71,13 @@ executable sdl3
       Paths_sdl3
   hs-source-dirs:
       example
+  default-extensions:
+      BlockArguments
+      DerivingStrategies
+      LambdaCase
+      NamedFieldPuns
+      OverloadedStrings
+      RecordWildCards
   ghc-options: -Wall -threaded -rtsopts -with-rtsopts=-N
   build-depends:
       base
@@ -53,6 +94,13 @@ test-suite sdl3-test
       Paths_sdl3
   hs-source-dirs:
       test
+  default-extensions:
+      BlockArguments
+      ImportQualifiedPost
+      LambdaCase
+      NamedFieldPuns
+      OverloadedStrings
+      RecordWildCards
   ghc-options: -Wall -threaded -rtsopts -with-rtsopts=-N
   build-depends:
       HUnit
