@@ -160,42 +160,22 @@
       libffi
       wayland-protocols
     ];
-    # `pkg-config`'s setup hook does not run in a hix shell, so the search
-    # path for sdl3.pc and the libraries its `Requires.private` names is set
-    # here. cabal needs all of them to configure sdl3-bindgen-sys.
-    envs.dev.shellHook = let
-      pcInputs = p: with p; [
-        sdl3
-        alsa-lib
-        jack2
-        pipewire
-        libpulseaudio
-        xorgproto
-        libX11
-        libXext
-        libXcursor
-        libXi
-        libXfixes
-        libXrandr
-        libXScrnSaver
-        libXtst
-        libdrm
-        libgbm
-        wayland
-        libdecor
-        libxkbcommon
-        libusb1
-        libglvnd
-        vulkan-headers
-        vulkan-loader
-        libxcb
-        libxdmcp
-        libXau
-        libXrender
-        libffi
-      ];
-    in p: ''
-      export PKG_CONFIG_PATH="${p.lib.makeSearchPathOutput "dev" "lib/pkgconfig" (pcInputs p)}:$PKG_CONFIG_PATH"
+    # `pkg-config`'s setup hook does not run in a hix shell, so PKG_CONFIG_PATH
+    # is assembled here from the `dev` outputs of this shell's own closure.
+    # cabal needs sdl3.pc and everything its `Requires.private` names in order
+    # to configure sdl3-bindgen-sys.
+    envs.dev.code = ''
+      for out in $buildInputs $nativeBuildInputs; do
+        for dir in "$out/lib/pkgconfig" "$out/share/pkgconfig"; do
+          if [ -d "$dir" ]; then
+            case ":$PKG_CONFIG_PATH:" in
+              *":$dir:"*) ;;
+              *) PKG_CONFIG_PATH="$dir:$PKG_CONFIG_PATH" ;;
+            esac
+          fi
+        done
+      done
+      export PKG_CONFIG_PATH
     '';
   };
 }
