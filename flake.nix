@@ -122,6 +122,9 @@
     # compile with GHC 9.12. cabal builds 0.0.1.0 from Hackage instead, so
     # `cabal build` inside the shell is the supported path (see README).
     envs.dev.packages = [];
+    # Haskell Language Server is a multi-gigabyte closure; fetch it on demand
+    # with `nix run .#hls` instead of carrying it in every shell.
+    envs.dev.hls.enable = false;
 
     # It also carries everything named by sdl3.pc's
     # `Requires.private` graph: cabal resolves it transitively while
