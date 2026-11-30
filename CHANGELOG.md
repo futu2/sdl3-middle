@@ -28,7 +28,6 @@ adheres to the [Haskell Package Versioning Policy](https://pvp.haskell.org).
   of the loop: `Examples.Common` is a thin wrapper that turns an example's
   three callbacks into an `App`, so window setup, event dispatch, frame pacing
   and teardown live in one place.
-
 - New `SDL3.High.App` module: `runApp` supplies the whole application loop —
   subsystem and window setup, event dispatch into a threaded state value,
   frame pacing (`atMost`/`unlimited`), cooperative shutdown with `requestQuit`
