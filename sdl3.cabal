@@ -66,6 +66,10 @@ library
 executable sdl3
   main-is: Main.hs
   other-modules:
+      Examples
+      Examples.Common
+      Examples.Renderer01Clear
+      Examples.Renderer02Primitives
       Paths_sdl3
   autogen-modules:
       Paths_sdl3
@@ -81,7 +85,6 @@ executable sdl3
   ghc-options: -Wall -threaded -rtsopts -with-rtsopts=-N
   build-depends:
       base
-    , optparse-applicative
     , sdl3
     , text
     , time

@@ -140,7 +140,7 @@
         executable = {
           enable = true;
           source-dirs = "example";
-          dependencies = ["sdl3" "optparse-applicative" "text" "time"];
+          dependencies = ["sdl3" "text" "time"];
           default-extensions = [
             "BlockArguments"
             "DerivingStrategies"

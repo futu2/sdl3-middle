@@ -27,6 +27,7 @@ module SDL3.High.Render
 
     -- * Frames
   , clear
+  , clearWithCurrent
   , setDrawColor
   , present
 
@@ -56,6 +57,34 @@ module SDL3.High.Render
   , setVSync
   , getVSync
 
+    -- * Textures
+  , Texture
+  , TextureHandle
+  , textureHandle
+  , createTexture
+  , createTextureFromSurface
+  , updateTexture
+  , destroyTexture
+  , getTextureSize
+  , drawTexture
+  , drawTextureAt
+  , drawTextureEx
+  , TextureAccess (..)
+  , setTextureBlendMode
+  , setTextureColorMod
+  , setTextureAlphaMod
+
+    -- * Float draw colours
+  , setDrawColorFloat
+
+    -- * Viewport
+  , setViewport
+  , getViewport
+  , disableViewport
+
+    -- * Debug text
+  , drawDebugText
+
     -- * Reading pixels back
   , readPixels
   , readPixel
@@ -67,12 +96,14 @@ module SDL3.High.Render
 
 import Control.Exception (bracket)
 import Data.Int (Int32)
+import Foreign.C.Types (CFloat)
 import Foreign.Marshal.Alloc (alloca)
 import Foreign.Marshal.Array (allocaArray, pokeArray)
-import Foreign.Ptr (Ptr, nullPtr)
+import Foreign.Ptr (Ptr, castPtr, nullPtr)
 import Foreign.Storable (peek, poke, pokeElemOff)
 
-import SDL3.High.Color (Color (..))
+import Data.Text (Text)
+import SDL3.High.Color (Color (..), PixelFormat (..))
 import SDL3.High.Geometry
   ( FRect
   , Rect
@@ -81,7 +112,7 @@ import SDL3.High.Geometry
   , toSDLRect
   , toSDLFRect
   )
-import SDL3.High.Internal (check, checkPtr, constPtr, PtrConst, peekWidth)
+import SDL3.High.Internal (check, checkPtr, constPtr, PtrConst, peekWidth, withText)
 import SDL3.High.Window (Window, windowHandle)
 import SDL3.Sys.Blendmode qualified as SDL.Blendmode
 import SDL3.Sys.Rect qualified as SDL.Rect
@@ -123,6 +154,10 @@ clear (Renderer ptr) colour = do
   let Color r g b a = colour
   SDL.setRenderDrawColor ptr r g b a >>= check "SDL_SetRenderDrawColor"
   SDL.renderClear ptr >>= check "SDL_RenderClear"
+-- | Clear the whole target using the colour already set by 'setDrawColor' or
+-- 'setDrawColorFloat' — the equivalent of C's @SDL_RenderClear@.
+clearWithCurrent :: Renderer -> IO ()
+clearWithCurrent (Renderer ptr) = SDL.renderClear ptr >>= check "SDL_RenderClear"
 
 -- | Set the colour that subsequent primitives use.
 setDrawColor :: Renderer -> Color -> IO ()
@@ -227,6 +262,149 @@ getClipRect (Renderer ptr) = do
         ok <- SDL.getRenderClipRect ptr out
         check "SDL_GetRenderClipRect" ok
         Just . fromSDLRect <$> peek (out :: Ptr SDL.Rect.SDL_Rect)
+
+-- * Textures
+
+-- | The raw SDL texture type.
+type TextureHandle = Ptr SDL.SDL_Texture
+
+-- | Pixel data uploaded to the renderer's backend.
+newtype Texture = Texture {textureHandle :: TextureHandle}
+
+instance Show Texture where
+  show (Texture ptr) = "Texture " <> show ptr
+
+-- | How a texture's pixel data may be used.
+data TextureAccess
+  = -- | Uploaded once, drawn often.
+    TextureStatic
+  | -- | Lockable, for direct pixel writes.
+    TextureStreaming
+  | -- | Renderable as a target.
+    TextureTarget
+  deriving stock (Eq, Ord, Show, Enum, Bounded)
+
+textureAccessValue :: TextureAccess -> SDL.SDL_TextureAccess
+textureAccessValue access = case access of
+  TextureStatic -> SDL.SDL_TEXTUREACCESS_STATIC
+  TextureStreaming -> SDL.SDL_TEXTUREACCESS_STREAMING
+  TextureTarget -> SDL.SDL_TEXTUREACCESS_TARGET
+
+-- | Allocate an empty texture in the given pixel format.
+createTexture :: Renderer -> PixelFormat -> TextureAccess -> Size -> IO Texture
+createTexture (Renderer ptr) (PixelFormat fmt) access (Size w h) = do
+  tex <- SDL.createTextureSafe ptr fmt (textureAccessValue access) w h
+  Texture <$> checkPtr "SDL_CreateTexture" tex
+
+-- | Create a texture from a surface's pixels.
+createTextureFromSurface :: Renderer -> Ptr SDL.Surface.SDL_Surface -> IO Texture
+createTextureFromSurface (Renderer ptr) surface = do
+  tex <- SDL.createTextureFromSurfaceSafe ptr surface
+  Texture <$> checkPtr "SDL_CreateTextureFromSurface" tex
+
+-- | Replace part of a texture's pixels.
+--
+-- The pointer must reference @height@ rows of @pitch@ bytes each, in the
+-- texture's pixel format. It is only read during the call.
+updateTexture :: Texture -> Rect -> Ptr a -> Int -> IO ()
+updateTexture (Texture ptr) r pixels pitch =
+  withSDLRect r \crect ->
+    SDL.updateTextureSafe ptr crect (constPtr (castPtr pixels)) (fromIntegral pitch)
+      >>= check "SDL_UpdateTexture"
+
+-- | Free a texture.
+destroyTexture :: Texture -> IO ()
+destroyTexture (Texture ptr) = SDL.destroyTexture ptr
+
+-- | The texture's dimensions in pixels.
+getTextureSize :: Texture -> IO Size
+getTextureSize (Texture ptr) =
+  alloca \w -> alloca \h -> do
+    ok <- SDL.getTextureSizeSafe ptr w h
+    check "SDL_GetTextureSize" ok
+    Size <$> peekFloatSize w <*> peekFloatSize h
+ where
+  peekFloatSize p = (round :: CFloat -> Int32) <$> peek p
+
+-- | Draw a whole texture into a destination rectangle.
+drawTextureEx :: Renderer -> Texture -> Maybe FRect -> Maybe FRect -> IO ()
+drawTextureEx (Renderer rptr) (Texture tptr) src dst =
+  withMaybeFRect src \csrc ->
+    withMaybeFRect dst \cdst ->
+      SDL.renderTextureSafe rptr tptr csrc cdst >>= check "SDL_RenderTexture"
+
+-- | Draw a texture at its natural size at the origin.
+drawTexture :: Renderer -> Texture -> IO ()
+drawTexture renderer tex = drawTextureEx renderer tex Nothing Nothing
+
+-- | Draw a texture at a destination rectangle, scaled to fit it.
+drawTextureAt :: Renderer -> Texture -> FRect -> IO ()
+drawTextureAt renderer tex dst = drawTextureEx renderer tex Nothing (Just dst)
+
+-- | Set how a texture's pixels combine with the target.
+setTextureBlendMode :: Texture -> BlendMode -> IO ()
+setTextureBlendMode (Texture ptr) mode =
+  SDL.setTextureBlendModeSafe ptr (blendModeValue mode)
+    >>= check "SDL_SetTextureBlendMode"
+
+-- | Multiply the texture's colours by a tint.
+setTextureColorMod :: Texture -> Float -> Float -> Float -> IO ()
+setTextureColorMod (Texture ptr) r g b =
+  SDL.setTextureColorModFloatSafe ptr r g b >>= check "SDL_SetTextureColorModFloat"
+
+-- | Multiply the texture's alpha.
+setTextureAlphaMod :: Texture -> Float -> IO ()
+setTextureAlphaMod (Texture ptr) a =
+  SDL.setTextureAlphaModFloatSafe ptr a >>= check "SDL_SetTextureAlphaModFloat"
+
+-- * Float draw colour
+
+-- | Set the draw colour from float components in @[0, 1]@, for smooth fades.
+setDrawColorFloat :: Renderer -> Float -> Float -> Float -> Float -> IO ()
+setDrawColorFloat (Renderer ptr) r g b a =
+  SDL.setRenderDrawColorFloat ptr r g b a >>= check "SDL_SetRenderDrawColorFloat"
+
+-- * Viewport
+
+-- | Restrict rendering to a rectangle of the target, in output pixels.
+setViewport :: Renderer -> Maybe Rect -> IO ()
+setViewport (Renderer ptr) vp =
+  withMaybeSDLRect vp \cvp ->
+    SDL.setRenderViewportSafe ptr cvp >>= check "SDL_SetRenderViewport"
+
+-- | Remove the viewport restriction.
+disableViewport :: Renderer -> IO ()
+disableViewport = flip setViewport Nothing
+
+-- | The current viewport, or 'Nothing' when it covers the whole target.
+getViewport :: Renderer -> IO (Maybe Rect)
+getViewport (Renderer ptr) =
+  alloca \out -> do
+    ok <- SDL.getRenderViewportSafe ptr out
+    check "SDL_GetRenderViewport" ok
+    Just . fromSDLRect <$> peek out
+
+-- * Debug text
+
+-- | Draw SDL's built-in 8x8 debug font at a point in logical space.
+--
+-- This exists for on-screen diagnostics; it is not a text renderer.
+drawDebugText :: Renderer -> Float -> Float -> Text -> IO ()
+drawDebugText (Renderer ptr) x y text =
+  withText text \cstr ->
+    SDL.renderDebugTextSafe ptr x y (constPtr cstr)
+      >>= check "SDL_RenderDebugText"
+
+-- * Helpers
+
+withMaybeFRect :: Maybe FRect -> (PtrConst SDL.Rect.SDL_FRect -> IO a) -> IO a
+withMaybeFRect Nothing act = act (constPtr nullPtr)
+withMaybeFRect (Just r) act = withSDLFRect r act
+
+withMaybeSDLRect :: Maybe Rect -> (PtrConst SDL.Rect.SDL_Rect -> IO a) -> IO a
+withMaybeSDLRect Nothing act = act (constPtr nullPtr)
+withMaybeSDLRect (Just r) act = withSDLRect r act
+
 
 -- | Access the renderer's current target as a pixel buffer.
 --
