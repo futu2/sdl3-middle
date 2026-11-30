@@ -24,6 +24,13 @@ adheres to the [Haskell Package Versioning Policy](https://pvp.haskell.org).
 
 ### Added
 
+- New `SDL3.High.Dialog` module: native open/save/folder pickers, in both a
+  blocking form (`openFile`, `saveFile`, `openFolder`) and an asynchronous one
+  taking a continuation. File filters are described with `FileFilter`, and the
+  three outcomes are `Chosen`, `Cancelled` and `DialogFailed`.
+- Ported `examples/misc/04-dialog`, completing all four `examples/misc/`
+  programs.
+
 - New `SDL3.High.Power` module: `powerInfo` reports battery state, percentage
   and remaining time, with `onBattery`/`isCharging`/`hasBattery` for the
   common questions. Unknown values are `Nothing` rather than sentinel

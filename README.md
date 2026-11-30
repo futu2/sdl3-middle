@@ -79,6 +79,7 @@ construction side, because the config's type is known from `withWindow`.
 | `SDL3.High.Key` | `Key`, pattern synonyms for all 249 named keys |
 | `SDL3.High.App` | `runApp`, `runFrames`, frame pacing, cooperative quit |
 | `SDL3.High.Clipboard` | clipboard and primary selection, text and MIME types |
+| `SDL3.High.Dialog` | native open/save/folder pickers, blocking or async |
 | `SDL3.High.Power` | battery state and charge level |
 | `SDL3.High.Locale` | the user's preferred languages |
 | `SDL3.High.Color` | `Color`, `FColor`, a named palette, pixel formats |
@@ -196,6 +197,37 @@ hatDirection HatNorthWest   -- (-1, -1)
 
 Out-of-range indices read as centred or released instead of throwing, because
 a device can be unplugged between asking its size and reading it.
+
+
+## Native dialogs
+
+`SDL3.High.Dialog` wraps the operating system's own file picker. SDL's C API is
+asynchronous — it takes a callback and returns immediately, because the dialog
+runs on another thread — so this module offers both shapes:
+
+```haskell
+-- Blocks until the user answers. The frame loop pauses, as it should for a
+-- modal dialog.
+result <- openFile Nothing [extensionFilter "Images" ["png", "jpg"]]
+case result of
+  Chosen paths -> load (head paths)
+  Cancelled    -> pure ()
+  DialogFailed reason -> report reason
+
+-- Or keep drawing and take a continuation.
+openFileAsync Nothing [] \result -> handle result
+```
+
+Wrapping the callback correctly took three things that are easy to get wrong,
+and are worth knowing about if you extend this module:
+
+* SDL's callback is a `FunPtr`, so it must stay reachable until SDL invokes it.
+  The blocking form frees it with `bracket`; the async form hands ownership to
+  a worker thread that frees it after the answer arrives.
+* The filter struct holds `char *` pointers, so the strings have to outlive the
+  call. They are marshalled inside the `withText` scopes that enclose it.
+* SDL answers with a NULL-terminated array of C strings, not a count, so the
+  reader walks it until the terminator.
 
 
 ## Rendering
@@ -340,7 +372,7 @@ What the loop gives you, without the boilerplate:
 ## Ported SDL3 examples
 
 Every example in SDL's own `examples/renderer/` and `examples/input/`
-directories, and three of the four from `examples/misc/`, have been ported as a
+directories, and all four from `examples/misc/`, have been ported as a
 module under `example/Examples/`, and they share one executable:
 
 ```sh
@@ -372,6 +404,7 @@ The ported set:
 | `misc/power` | battery state and charge |
 | `misc/clipboard` | reading and writing the clipboard |
 | `misc/locale` | choosing a language from the user's preferences |
+| `misc/dialog` | a native file picker |
 | `input/joystick-polling` | raw axes, buttons and hats by index |
 | `input/joystick-events` | the same, event-driven, with hotplug |
 | `input/gamepad-polling` | the polling input style, drawing live pad state |
