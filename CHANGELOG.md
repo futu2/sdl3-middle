@@ -33,6 +33,14 @@ Initial release.
   and display enumeration with bounds.
 - Errors are reported as `SdlException`, carrying SDL's message text, instead
   of status `Bool`s.
+- All 17 of SDL's `examples/renderer/` programs ported to `example/Examples/`,
+  runnable through one `sdl3` executable. Supporting additions to
+  `SDL3.High.Render`: textures (`createTexture`, `createTextureFromSurface`,
+  `updateTexture`, `destroyTexture`, `getTextureSize`, `drawTexture`,
+  `drawTextureEx`, `drawTextureRotated`, `drawTextureAffine`), texture blend
+  and colour modulation, `setDrawColorFloat`, `clearWithCurrent`, viewports,
+  `setRenderScale`, `drawGeometry` with per-vertex colours, and `drawDebugText`.
+
 - An `sdl3` demo executable: a bouncing square with an event loop, window
   resizing, frame-rate limiting, elapsed-time motion, and a headless `--frames`
   mode.
