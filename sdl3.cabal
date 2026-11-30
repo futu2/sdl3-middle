@@ -95,6 +95,7 @@ executable sdl3
       Examples.Audio05PlanarData
       Examples.Common
       Examples.Demo01Snake
+      Examples.Demo02Woodeneye
       Examples.Demo03InfiniteMonkeys
       Examples.GpuInfo
       Examples.Input01JoystickPolling

@@ -16,6 +16,7 @@ import Data.Text (Text)
 
 import Examples.Common (Example (..))
 import Examples.Asyncio01LoadBitmaps qualified as AsyncioLoadBitmaps
+import Examples.Demo02Woodeneye qualified as DemoWoodeneye
 import Examples.Demo03InfiniteMonkeys qualified as DemoMonkeys
 import Examples.GpuInfo qualified as GpuInfo
 import Examples.Demo01Snake qualified as DemoSnake
@@ -57,6 +58,7 @@ import Examples.Renderer20Blending qualified as Blending
 examples :: [(Text, Example)]
 examples =
   [ ("gpu-info", GpuInfo.example)
+  , ("demo/woodeneye-008", DemoWoodeneye.example)
   , ("demo/infinite-monkeys", DemoMonkeys.example)
   , ("demo/snake", DemoSnake.example)
   , ("asyncio/load-bitmaps", AsyncioLoadBitmaps.example)
