@@ -101,6 +101,7 @@ executable sdl3
       Examples.Demo02Woodeneye
       Examples.Demo03InfiniteMonkeys
       Examples.Demo04Bytepusher
+      Examples.GpuCompute
       Examples.GpuInfo
       Examples.GpuTexture
       Examples.GpuTriangle

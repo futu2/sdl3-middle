@@ -24,6 +24,7 @@ import Examples.Demo04Bytepusher qualified as DemoBytepusher
 import Examples.GpuInfo qualified as GpuInfo
 import Examples.GpuTriangle qualified as GpuTriangle
 import Examples.GpuTexture qualified as GpuTextureEx
+import Examples.GpuCompute qualified as GpuComputeEx
 import Examples.Demo01Snake qualified as DemoSnake
 import Examples.Audio01SimplePlayback qualified as AudioSimplePlayback
 import Examples.Audio02SimplePlaybackCallback qualified as AudioCallback
@@ -67,6 +68,7 @@ examples =
   , ("gpu-info", GpuInfo.example)
   , ("gpu-triangle", GpuTriangle.example)
   , ("gpu-texture", GpuTextureEx.example)
+  , ("gpu-compute", GpuComputeEx.example)
   , ("demo/woodeneye-008", DemoWoodeneye.example)
   , ("demo/infinite-monkeys", DemoMonkeys.example)
   , ("demo/bytepusher", DemoBytepusher.example)

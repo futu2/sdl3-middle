@@ -65,6 +65,16 @@ module SDL3.High.Gpu
   , drawPrimitives
   , drawPrimitivesInstanced
   , waitForGPUIdle
+  , createStorageBuffer
+  , readStorageBuffer
+  , ComputePipeline
+  , ComputePass
+  , createComputePipeline
+  , beginComputePass
+  , bindComputePipeline
+  , bindComputeStorageBuffers
+  , dispatchCompute
+  , endComputePass
   , GpuTexture
   , gpuTextureHandle
   , createRenderTexture
@@ -87,7 +97,12 @@ module SDL3.High.Gpu
   ) where
 
 import Control.Exception (SomeException, bracket, catch)
-import Data.Bits ((.|.))
+import Data.Bits ((.|.), shiftL)
+import Data.Word (Word32)
+import Foreign.Marshal.Alloc (alloca, allocaBytes)
+import Foreign.Marshal.Array (allocaArray)
+import Foreign.Storable (peek, poke, pokeElemOff)
+import GHC.Float (castWord32ToFloat)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
 import Data.ByteString.Unsafe (unsafeUseAsCStringLen)
@@ -99,7 +114,7 @@ import Foreign.C.Types (CChar)
 import Foreign.Marshal.Alloc (alloca)
 import Foreign.Ptr (Ptr, castPtr, nullPtr, plusPtr)
 import Foreign.Marshal.Utils (copyBytes)
-import Foreign.Storable (peek, poke)
+import Foreign.Storable (peek, poke, pokeElemOff)
 
 import SDL3.High.Color (rgba8888)
 import SDL3.High.Geometry (Size (..))
@@ -850,3 +865,179 @@ writeTexture (Device device) (GpuTexture texture) w h pixels =
 waitForGPUIdle :: Device -> IO ()
 waitForGPUIdle (Device device) =
   SDL.waitForGPUIdleSafe device >>= check "SDL_WaitForGPUIdle"
+
+-- | A compute pipeline.
+--
+-- Note that SDL keeps compute pipelines entirely separate from graphics ones:
+-- there is no @SDL_GPU_SHADERSTAGE_COMPUTE@, and 'SDL_GPUComputePipelineCreateInfo'
+-- carries the dispatch dimensions instead of a stage. That is why this is a
+-- different type rather than another 'ShaderStage'.
+newtype ComputePipeline = ComputePipeline (Ptr SDL.SDL_GPUComputePipeline)
+
+-- | A compute pass in progress.
+newtype ComputePass = ComputePass (Ptr SDL.SDL_GPUComputePass)
+
+-- | Create a compute pipeline from SPIR-V.
+--
+-- @workgroupSize@ is the number of invocations per workgroup, which has to
+-- match @local_size_x@ in the shader. The storage-buffer counts describe the
+-- shader's binding layout.
+createComputePipeline :: Device -> ByteString -> Int -> Int -> IO ComputePipeline
+createComputePipeline (Device device) code workgroup storageBuffers =
+  unsafeUseAsCStringLen code \(codePtr, codeLen) ->
+    withText "main" \entrypoint ->
+      alloca \infoPtr -> do
+        poke infoPtr
+          SDL.SDL_GPUComputePipelineCreateInfo
+            { SDL.code_size = fromIntegral codeLen
+            , SDL.code = constPtr (castPtr codePtr)
+            , SDL.entrypoint = constPtr entrypoint
+            , SDL.format = SDL.SDL_GPU_SHADERFORMAT_SPIRV
+            , SDL.num_samplers = 0
+            , SDL.num_readonly_storage_textures = 0
+            , SDL.num_readonly_storage_buffers = fromIntegral storageBuffers
+            , SDL.num_readwrite_storage_textures = 0
+            , SDL.num_readwrite_storage_buffers = fromIntegral storageBuffers
+            , SDL.num_uniform_buffers = 0
+            , SDL.threadcount_x = fromIntegral workgroup
+            , SDL.threadcount_y = 1
+            , SDL.threadcount_z = 1
+            , SDL.props = 0
+            }
+        ptr <- SDL.createGPUComputePipelineSafe device (constPtr infoPtr) >>= checkPtr "SDL_CreateGPUComputePipeline"
+        pure (ComputePipeline ptr)
+
+-- | Begin a compute pass with one read-write storage buffer.
+beginComputePass :: CommandBuffer -> Buffer -> IO ComputePass
+beginComputePass (CommandBuffer cmd) (Buffer buffer) =
+  alloca \bindingPtr -> do
+    poke bindingPtr
+      SDL.SDL_GPUStorageBufferReadWriteBinding
+        { SDL.buffer = buffer
+        , SDL.cycle = 0
+        , SDL.padding1 = 0
+        , SDL.padding2 = 0
+        , SDL.padding3 = 0
+        }
+    pass <- SDL.beginGPUComputePassSafe cmd (constPtr nullPtr) 0 (constPtr bindingPtr) 1
+    ComputePass <$> checkPtr "SDL_BeginGPUComputePass" pass
+
+-- | Bind a compute pipeline for the following dispatches.
+bindComputePipeline :: ComputePass -> ComputePipeline -> IO ()
+bindComputePipeline (ComputePass pass) (ComputePipeline pipeline) =
+  SDL.bindGPUComputePipelineSafe pass pipeline
+
+-- | Run the compute shader, @groups@ workgroups per axis.
+dispatchCompute :: ComputePass -> Int -> IO ()
+dispatchCompute (ComputePass pass) groups =
+  SDL.dispatchGPUComputeSafe pass (fromIntegral groups) 1 1
+
+-- | End a compute pass.
+endComputePass :: ComputePass -> IO ()
+endComputePass (ComputePass pass) = SDL.endGPUComputePassSafe pass
+
+-- | Create a buffer usable as a compute storage buffer.
+createStorageBuffer :: Device -> Int -> ByteString -> IO Buffer
+createStorageBuffer device size contents =
+  createBufferWithUsage device (usageValue' ) size contents
+ where
+  usageValue' = SDL.SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ .|. SDL.SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_WRITE
+
+-- | 'createBuffer' for a caller that needs to name the exact usage flags.
+createBufferWithUsage :: Device -> SDL.SDL_GPUBufferUsageFlags -> Int -> ByteString -> IO Buffer
+createBufferWithUsage (Device device) flags size contents =
+  unsafeUseAsCStringLen contents \(dataPtr, len) ->
+    alloca \bufferInfoPtr ->
+    alloca \transferInfoPtr -> do
+      poke bufferInfoPtr
+        SDL.SDL_GPUBufferCreateInfo
+          { SDL.usage = flags
+          , SDL.size = fromIntegral size
+          , SDL.props = 0
+          }
+      buffer <- SDL.createGPUBufferSafe device (constPtr bufferInfoPtr) >>= checkPtr "SDL_CreateGPUBuffer"
+      poke transferInfoPtr
+        SDL.SDL_GPUTransferBufferCreateInfo
+          { SDL.usage = SDL.SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD
+          , SDL.size = fromIntegral size
+          , SDL.props = 0
+          }
+      transfer <- SDL.createGPUTransferBufferSafe device (constPtr transferInfoPtr) >>= checkPtr "SDL_CreateGPUTransferBuffer"
+      mapped <- SDL.mapGPUTransferBufferSafe device transfer False
+      _ <- checkPtr "SDL_MapGPUTransferBuffer" mapped
+      copyBytes (castPtr mapped) (castPtr dataPtr) (min len size)
+      SDL.unmapGPUTransferBufferSafe device transfer
+      command <- acquireCommandBuffer (Device device)
+      copyPass <- SDL.beginGPUCopyPassSafe (commandBufferHandle command)
+      alloca \locationPtr ->
+        alloca \regionPtr -> do
+          poke locationPtr (SDL.SDL_GPUTransferBufferLocation transfer 0)
+          poke regionPtr (SDL.SDL_GPUBufferRegion buffer 0 (fromIntegral size))
+          SDL.uploadToGPUBufferSafe copyPass (constPtr locationPtr) (constPtr regionPtr) False
+      SDL.endGPUCopyPassSafe copyPass
+      submitCommandBuffer command
+      SDL.waitForGPUIdleSafe device >>= check "SDL_WaitForGPUIdle"
+      SDL.releaseGPUTransferBufferSafe device transfer
+      pure (Buffer buffer)
+
+-- | Read floats out of a storage buffer.
+--
+-- Copies the buffer into a download transfer buffer, waits, and decodes the
+-- values as little-endian IEEE-754 floats.
+readStorageBuffer :: Device -> Buffer -> Int -> IO [Float]
+readStorageBuffer (Device device) (Buffer buffer) count =
+  alloca \transferInfoPtr ->
+  alloca \locationPtr ->
+  alloca \regionPtr -> do
+    let size = count * 4
+    poke transferInfoPtr
+      SDL.SDL_GPUTransferBufferCreateInfo
+        { SDL.usage = SDL.SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD
+        , SDL.size = fromIntegral size
+        , SDL.props = 0
+        }
+    transfer <- SDL.createGPUTransferBufferSafe device (constPtr transferInfoPtr) >>= checkPtr "SDL_CreateGPUTransferBuffer"
+    command <- acquireCommandBuffer (Device device)
+    copyPass <- SDL.beginGPUCopyPassSafe (commandBufferHandle command)
+    poke locationPtr (SDL.SDL_GPUTransferBufferLocation transfer 0)
+    poke regionPtr (SDL.SDL_GPUBufferRegion buffer 0 (fromIntegral size))
+    SDL.downloadFromGPUBufferSafe copyPass (constPtr regionPtr) (constPtr locationPtr)
+    SDL.endGPUCopyPassSafe copyPass
+    submitCommandBuffer command
+    SDL.waitForGPUIdleSafe device >>= check "SDL_WaitForGPUIdle"
+    mapped <- SDL.mapGPUTransferBufferSafe device transfer False
+    _ <- checkPtr "SDL_MapGPUTransferBuffer" mapped
+    bytes <- ByteString.packCStringLen (castPtr mapped, size)
+    SDL.unmapGPUTransferBufferSafe device transfer
+    SDL.releaseGPUTransferBufferSafe device transfer
+    pure (decodeFloats bytes)
+ where
+  -- Decode little-endian IEEE-754 floats, which is what the shader wrote.
+  decodeFloats bytes = go 0
+   where
+    go i
+      | i + 4 > ByteString.length bytes = []
+      | otherwise =
+          let w0 = fromIntegral (ByteString.index bytes i) :: Word32
+              w1 = fromIntegral (ByteString.index bytes (i + 1)) :: Word32
+              w2 = fromIntegral (ByteString.index bytes (i + 2)) :: Word32
+              w3 = fromIntegral (ByteString.index bytes (i + 3)) :: Word32
+              word = w0 .|. (w1 `shiftL` 8) .|. (w2 `shiftL` 16) .|. (w3 `shiftL` 24)
+           in castWord32ToFloat word : go (i + 4)
+
+
+-- | Bind storage buffers for the compute pipeline's shader slots.
+--
+-- This is a separate step from 'beginComputePass': the pass declares which
+-- resources /may/ be written, and this call says which buffer occupies which
+-- binding. Skipping it leaves the shader reading an unbound slot, so the
+-- dispatch appears to do nothing.
+bindComputeStorageBuffers :: ComputePass -> Int -> [Buffer] -> IO ()
+bindComputeStorageBuffers (ComputePass pass) firstSlot buffers =
+  allocaArray (max 1 (length buffers)) \arrayPtr -> do
+    mapM_ (\(i, Buffer ptr) -> pokeElemOff arrayPtr i ptr) (zip [0 :: Int ..] buffers)
+    SDL.bindGPUComputeStorageBuffersSafe
+      pass
+      (fromIntegral firstSlot)
+      (constPtr arrayPtr)
+      (fromIntegral (length buffers))
