@@ -84,6 +84,7 @@ module SDL3.High.Gpu
   , drawPrimitivesInstances
   , BufferFlags
   , storageReadFlags
+  , graphicsStorageReadFlags
   , createBufferWith
   , Mat4
   , mat4Bytes
@@ -1220,3 +1221,12 @@ mulMat4 (Mat4 a) (Mat4 b) = Mat4 (zipWith combine [0 .. 15] (cycle [0 .. 15]))
     let col = i `div` 4
         row = i `mod` 4
      in sum [at a row k * at b k col | k <- [0 .. 3]]
+
+-- | A buffer readable by the vertex stage only.
+--
+-- This is the narrowest usage a graphics shader can read through. Asking for
+-- more (compute read and write, say) is valid but means the driver has to pick
+-- a resource layout that supports both, so a buffer that only needs reading is
+-- better off declaring only that.
+graphicsStorageReadFlags :: BufferFlags
+graphicsStorageReadFlags = BufferFlags SDL.SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ
