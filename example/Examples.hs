@@ -17,6 +17,7 @@ import Data.Text (Text)
 import Examples.Common (Example (..))
 import Examples.Asyncio01LoadBitmaps qualified as AsyncioLoadBitmaps
 import Examples.CamInfo qualified as CamInfo
+import Examples.Camera01ReadAndDraw qualified as CameraReadAndDraw
 import Examples.Demo02Woodeneye qualified as DemoWoodeneye
 import Examples.Demo03InfiniteMonkeys qualified as DemoMonkeys
 import Examples.Demo04Bytepusher qualified as DemoBytepusher
@@ -60,6 +61,7 @@ import Examples.Renderer20Blending qualified as Blending
 examples :: [(Text, Example)]
 examples =
   [ ("cam-info", CamInfo.example)
+  , ("camera/read-and-draw", CameraReadAndDraw.example)
   , ("gpu-info", GpuInfo.example)
   , ("demo/woodeneye-008", DemoWoodeneye.example)
   , ("demo/infinite-monkeys", DemoMonkeys.example)

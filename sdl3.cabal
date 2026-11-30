@@ -93,6 +93,7 @@ executable sdl3
       Examples.Audio03LoadWav
       Examples.Audio04MultipleStreams
       Examples.Audio05PlanarData
+      Examples.Camera01ReadAndDraw
       Examples.CamInfo
       Examples.Common
       Examples.Demo01Snake

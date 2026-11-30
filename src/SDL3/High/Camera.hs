@@ -27,6 +27,7 @@ module SDL3.High.Camera
     -- * Opening and closing
   , withCamera
   , openCamera
+  , openCameraWithFormat
   , closeCamera
 
     -- * Format
@@ -51,13 +52,15 @@ import Data.Text (Text)
 import Foreign.Marshal.Alloc (alloca)
 import Foreign.Marshal.Array (peekArray)
 import Foreign.Ptr (Ptr, nullPtr)
-import Foreign.Storable (peek)
+import Foreign.Storable (peek, poke)
+import GHC.Records (getField)
 
 import SDL3.High.Color (PixelFormat (..))
 import SDL3.High.Geometry (Size (..))
 import SDL3.High.Internal (check, checkPtr, constPtr, peekTextConst)
 import SDL3.High.Surface (Surface, SurfaceHandle, adoptSurface, surfaceHandle)
 import SDL3.Sys.Camera qualified as SDL
+import SDL3.Sys.Pixels qualified as SDL.Pixels
 
 -- | The raw SDL camera type.
 type CameraHandle = Ptr SDL.SDL_Camera
@@ -116,7 +119,7 @@ cameraFormat (Camera ptr) =
     pure
       CameraFormat
         { size = Size (fromIntegral spec.width) (fromIntegral spec.height)
-        , format = PixelFormat spec.format
+        , format = PixelFormat (getField @"format" spec)
         , framesPerSecond = if denominator == 0 then 0 else numerator / denominator
         }
 
@@ -180,3 +183,23 @@ permissionState (Camera ptr) = toState <$> SDL.getCameraPermissionStateSafe ptr
 -- The surface's raw pointer, needed to hand it back to SDL.
 surfacePtrOf :: Surface -> SurfaceHandle
 surfacePtrOf = surfaceHandle
+
+-- | Open a camera, asking for a particular format.
+--
+-- SDL picks the closest match the device supports, which 'cameraFormat' then
+-- reports. Requesting an uncompressed format is worth doing when the device
+-- offers only a compressed one: some backends hand compressed frames straight
+-- through, and a caller that cannot decode them sees no frames at all.
+openCameraWithFormat :: CameraId -> Size -> PixelFormat -> Int -> IO Camera
+openCameraWithFormat (CameraId ident) (Size w h) (PixelFormat fmt) fps =
+  alloca \specPtr -> do
+    poke specPtr $
+      SDL.SDL_CameraSpec
+        { SDL.format = fmt
+        , SDL.colorspace = SDL.Pixels.SDL_COLORSPACE_UNKNOWN
+        , SDL.width = fromIntegral w
+        , SDL.height = fromIntegral h
+        , SDL.framerate_numerator = fromIntegral fps
+        , SDL.framerate_denominator = 1
+        }
+    Camera <$> (SDL.openCameraSafe ident (constPtr specPtr) >>= checkPtr "SDL_OpenCamera")
