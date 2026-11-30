@@ -15,6 +15,7 @@ import Data.List (find)
 import Data.Text (Text)
 
 import Examples.Common (Example (..))
+import Examples.Asyncio01LoadBitmaps qualified as AsyncioLoadBitmaps
 import Examples.Audio01SimplePlayback qualified as AudioSimplePlayback
 import Examples.Pen01DrawingLines qualified as PenDrawingLines
 import Examples.Audio03LoadWav qualified as AudioLoadWav
@@ -51,7 +52,8 @@ import Examples.Renderer20Blending qualified as Blending
 -- | Every ported example, keyed by the path SDL uses for it.
 examples :: [(Text, Example)]
 examples =
-  [ ("pen/drawing-lines", PenDrawingLines.example)
+  [ ("asyncio/load-bitmaps", AsyncioLoadBitmaps.example)
+  , ("pen/drawing-lines", PenDrawingLines.example)
   , ("audio/simple-playback", AudioSimplePlayback.example)
   , ("audio/load-wav", AudioLoadWav.example)
   , ("audio/multiple-streams", AudioMultipleStreams.example)

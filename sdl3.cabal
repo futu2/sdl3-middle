@@ -25,6 +25,7 @@ library
       SDL3
       SDL3.High
       SDL3.High.App
+      SDL3.High.Async
       SDL3.High.Audio
       SDL3.High.Camera
       SDL3.High.Clipboard
@@ -72,7 +73,8 @@ library
       TypeApplications
   ghc-options: -Wall
   build-depends:
-      base
+      async
+    , base
     , bytestring
     , deepseq
     , sdl3-bindgen-sys
@@ -84,6 +86,7 @@ executable sdl3
   main-is: Main.hs
   other-modules:
       Examples
+      Examples.Asyncio01LoadBitmaps
       Examples.Audio01SimplePlayback
       Examples.Audio03LoadWav
       Examples.Audio04MultipleStreams

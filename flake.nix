@@ -114,6 +114,7 @@
           source-dirs = "src";
           dependencies = [
             "sdl3-bindgen-sys"
+            "async"
             "bytestring"
             "text"
             "time"
