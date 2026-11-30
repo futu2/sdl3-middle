@@ -63,6 +63,14 @@ module SDL3.High.Gpu
   , createBuffer
   , bindVertexBuffer
   , drawPrimitives
+  , drawPrimitivesInstanced
+  , GpuTexture
+  , gpuTextureHandle
+  , createRenderTexture
+  , readTexture
+  , saveTextureBmp
+  , saveTexturePpm
+  , TextureFormat (..)
 
     -- * Escape hatches
   , DeviceHandle
@@ -82,10 +90,14 @@ import Data.Text qualified as Data.Text
 import Data.Word (Word32)
 import Foreign.C.Types (CChar)
 import Foreign.Marshal.Alloc (alloca)
-import Foreign.Ptr (Ptr, castPtr, nullPtr)
+import Foreign.Ptr (Ptr, castPtr, nullPtr, plusPtr)
+import Foreign.Marshal.Utils (copyBytes)
 import Foreign.Storable (peek, poke)
 
+import SDL3.High.Color (rgba8888)
+import SDL3.High.Geometry (Size (..))
 import SDL3.High.Internal (check, checkPtr, constPtr, peekTextConst, withText)
+import SDL3.High.Surface (saveBmp, surfacePixels, withSurface)
 import SDL3.High.Window (Window, windowHandle)
 import SDL3.Sys.Gpu qualified as SDL
 import SDL3.Sys.Pixels qualified as SDL.Pixels
@@ -357,6 +369,16 @@ createShader (Device device) stage code samplers uniforms =
 
 -- | A compiled graphics pipeline: the fixed-function state a draw uses.
 newtype GraphicsPipeline = GraphicsPipeline (Ptr SDL.SDL_GPUGraphicsPipeline)
+-- | The texture formats these examples need, named rather than numeric.
+data TextureFormat
+  = RGBA8
+  | BGRA8
+  deriving stock (Eq, Ord, Show, Enum, Bounded)
+
+formatValue :: TextureFormat -> SDL.SDL_GPUTextureFormat
+formatValue format = case format of
+  RGBA8 -> SDL.SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM
+  BGRA8 -> SDL.SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM
 
 -- | What a pipeline needs to know about the geometry it will draw.
 data PipelineSpec = PipelineSpec
@@ -364,8 +386,8 @@ data PipelineSpec = PipelineSpec
   , fragmentShader :: !Shader
   , -- | Bytes per vertex, e.g. 12 for tightly packed @vec3@ positions.
     vertexStride :: !Int
-  , -- | The swap chain format this pipeline renders into.
-    targetFormat :: !SDL.SDL_GPUTextureFormat
+  , -- | The format of the texture this pipeline renders into.
+    targetFormat :: !TextureFormat
   }
 
 -- | Build a graphics pipeline for a triangle list with one vertex attribute.
@@ -382,7 +404,7 @@ createGraphicsPipeline (Device device) spec =
       -- One colour target, no blending.
       poke targetDescPtr
         SDL.SDL_GPUColorTargetDescription
-          { SDL.format = spec.targetFormat
+          { SDL.format = formatValue spec.targetFormat
           , SDL.blend_state = noBlend
           }
       -- One vertex buffer holding tightly packed vec3 positions.
@@ -551,13 +573,31 @@ createBuffer (Device device) usage size contents =
             SDL.uploadToGPUBufferSafe copyPass (constPtr locationPtr) (constPtr regionPtr) False
         SDL.endGPUCopyPassSafe copyPass
         submitCommandBuffer command
+        -- The transfer buffer must outlive the copy, so wait for the GPU
+        -- before releasing it: freeing it first lets the driver read garbage.
+        SDL.waitForGPUIdleSafe device >>= check "SDL_WaitForGPUIdle"
         SDL.releaseGPUTransferBufferSafe device transfer
         pure (Buffer buffer)
 
 -- | Draw triangles from a bound vertex buffer.
-drawPrimitives :: RenderPass -> Int -> Int -> IO ()
-drawPrimitives (RenderPass pass) first count =
-  SDL.drawGPUPrimitivesSafe pass (fromIntegral first) (fromIntegral count) 0 0
+--
+-- The vertex count comes first. SDL's signature is
+-- @(num_vertices, num_instances, first_vertex, first_instance)@, which is easy
+-- to transpose: passing the pair the other way round asks the GPU for zero
+-- vertices and draws nothing, silently.
+drawPrimitives :: RenderPass -> Int -> IO ()
+drawPrimitives (RenderPass pass) vertexCount =
+  SDL.drawGPUPrimitivesSafe pass (fromIntegral vertexCount) 1 0 0
+
+-- | Draw a range of vertices, instancing @instanceCount@ copies.
+drawPrimitivesInstanced :: RenderPass -> Int -> Int -> Int -> Int -> IO ()
+drawPrimitivesInstanced (RenderPass pass) vertexCount instanceCount firstVertex firstInstance =
+  SDL.drawGPUPrimitivesSafe
+    pass
+    (fromIntegral vertexCount)
+    (fromIntegral instanceCount)
+    (fromIntegral firstVertex)
+    (fromIntegral firstInstance)
 
 -- | Bind a vertex buffer for the following draws.
 bindVertexBuffer :: RenderPass -> Buffer -> IO ()
@@ -565,3 +605,120 @@ bindVertexBuffer (RenderPass pass) (Buffer buffer) =
   alloca \bindingPtr -> do
     poke bindingPtr (SDL.SDL_GPUBufferBinding buffer 0)
     SDL.bindGPUVertexBuffersSafe pass 0 (constPtr bindingPtr) 1
+
+-- | A texture on the GPU, usable as a render target and readable back.
+newtype GpuTexture = GpuTexture (Ptr SDL.SDL_GPUTexture)
+
+-- | The raw texture pointer, for a render pass target.
+gpuTextureHandle :: GpuTexture -> Ptr SDL.SDL_GPUTexture
+gpuTextureHandle (GpuTexture ptr) = ptr
+
+-- | Create a texture that can be rendered into and downloaded from.
+createRenderTexture :: Device -> Int -> Int -> TextureFormat -> IO GpuTexture
+createRenderTexture (Device device) w h format =
+  alloca \infoPtr -> do
+    poke infoPtr
+      SDL.SDL_GPUTextureCreateInfo
+        { SDL.type' = SDL.SDL_GPU_TEXTURETYPE_2D
+        , SDL.format = formatValue format
+        , SDL.usage =
+            SDL.SDL_GPU_TEXTUREUSAGE_COLOR_TARGET
+              .|. SDL.SDL_GPU_TEXTUREUSAGE_SAMPLER
+        , SDL.width = fromIntegral w
+        , SDL.height = fromIntegral h
+        , SDL.layer_count_or_depth = 1
+        , SDL.num_levels = 1
+        , SDL.sample_count = SDL.SDL_GPU_SAMPLECOUNT_1
+        , SDL.props = 0
+        }
+    GpuTexture <$> (SDL.createGPUTextureSafe device (constPtr infoPtr) >>= checkPtr "SDL_CreateGPUTexture")
+
+-- | Read a texture back into CPU memory as raw @RGBA8@ bytes.
+--
+-- This synchronises with the GPU, so it is for screenshots rather than a frame
+-- loop. The copy goes through a download transfer buffer: texture, then a
+-- copy pass, then a mapped read.
+readTexture :: Device -> GpuTexture -> Int -> Int -> IO ByteString
+readTexture (Device device) (GpuTexture texture) w h =
+  alloca \transferInfoPtr ->
+  alloca \regionPtr ->
+  alloca \locationPtr -> do
+    let size = w * h * 4
+    poke transferInfoPtr
+      SDL.SDL_GPUTransferBufferCreateInfo
+        { SDL.usage = SDL.SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD
+        , SDL.size = fromIntegral size
+        , SDL.props = 0
+        }
+    transfer <- SDL.createGPUTransferBufferSafe device (constPtr transferInfoPtr) >>= checkPtr "SDL_CreateGPUTransferBuffer"
+    command <- acquireCommandBuffer (Device device)
+    copyPass <- SDL.beginGPUCopyPassSafe (commandBufferHandle command)
+    poke regionPtr
+      SDL.SDL_GPUTextureRegion
+        { SDL.texture = texture
+        , SDL.mip_level = 0
+        , SDL.layer = 0
+        , SDL.x = 0
+        , SDL.y = 0
+        , SDL.z = 0
+        , SDL.w = fromIntegral w
+        , SDL.h = fromIntegral h
+        , SDL.d = 1
+        }
+    poke locationPtr
+      SDL.SDL_GPUTextureTransferInfo
+        { SDL.transfer_buffer = transfer
+        , SDL.offset = 0
+        , SDL.pixels_per_row = fromIntegral w
+        , SDL.rows_per_layer = fromIntegral h
+        }
+    SDL.downloadFromGPUTextureSafe copyPass (constPtr regionPtr) (constPtr locationPtr)
+    SDL.endGPUCopyPassSafe copyPass
+    submitCommandBuffer command
+    -- The copy has to be submitted before the GPU can be waited on; waiting
+    -- first would return immediately and map an empty buffer.
+    SDL.waitForGPUIdleSafe device >>= check "SDL_WaitForGPUIdle"
+    mapped <- SDL.mapGPUTransferBufferSafe device transfer False
+    _ <- checkPtr "SDL_MapGPUTransferBuffer" mapped
+    bytes <- ByteString.packCStringLen (castPtr mapped, size)
+    SDL.unmapGPUTransferBufferSafe device transfer
+    SDL.releaseGPUTransferBufferSafe device transfer
+    pure bytes
+
+-- | Save a texture as a BMP file, for inspection.
+--
+-- BMP because that is the one format these bindings can write without extra
+-- libraries, and every viewer opens it.
+saveTextureBmp :: Device -> GpuTexture -> Int -> Int -> FilePath -> IO ()
+saveTextureBmp device texture w h path = do
+  pixels <- readTexture device texture w h
+  withSurface (Size (fromIntegral w) (fromIntegral h)) rgba8888 \surface -> do
+    (dest, pitch) <- surfacePixels surface
+    ByteString.useAsCStringLen pixels \(src, _) -> do
+      -- Row by row: a surface's pitch can exceed the row width.
+      let rowBytes = w * 4
+      mapM_
+        (\row -> copyBytes (castPtr dest `plusPtr` (row * pitch)) (castPtr src `plusPtr` (row * rowBytes)) rowBytes)
+        [0 .. h - 1]
+    saveBmp path surface
+
+-- | Save a texture as a binary PPM file.
+--
+-- PPM is used for diagnosing GPU output because it has no channel-order
+-- ambiguity: the header says @P6@ (binary RGB) and the body is three bytes per
+-- pixel, red first. BMP round-tripping through a surface involves both a
+-- format conversion and a channel reorder, which is one variable too many when
+-- the question is "did the draw happen?".
+saveTexturePpm :: Device -> GpuTexture -> Int -> Int -> FilePath -> IO ()
+saveTexturePpm device texture w h path = do
+  pixels <- readTexture device texture w h
+  -- The readback is RGBA8; drop alpha and keep RGB order.
+  let rgb =
+        ByteString.pack
+          [ byte
+          | i <- [0 .. w * h - 1]
+          , let base = i * 4
+          , byte <- [ByteString.index pixels base, ByteString.index pixels (base + 1), ByteString.index pixels (base + 2)]
+          ]
+      header = ByteString.pack (map (fromIntegral . fromEnum) ("P6\n" <> show w <> " " <> show h <> "\n255\n"))
+  ByteString.writeFile path (header <> rgb)
