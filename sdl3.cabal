@@ -25,6 +25,7 @@ library
       SDL3
       SDL3.High
       SDL3.High.App
+      SDL3.High.Audio
       SDL3.High.Clipboard
       SDL3.High.Color
       SDL3.High.Dialog
@@ -81,6 +82,7 @@ executable sdl3
   main-is: Main.hs
   other-modules:
       Examples
+      Examples.Audio01SimplePlayback
       Examples.Common
       Examples.Input01JoystickPolling
       Examples.Input02JoystickEvents

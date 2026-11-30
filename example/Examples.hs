@@ -15,6 +15,7 @@ import Data.List (find)
 import Data.Text (Text)
 
 import Examples.Common (Example (..))
+import Examples.Audio01SimplePlayback qualified as AudioSimplePlayback
 import Examples.Input01JoystickPolling qualified as JoystickPolling
 import Examples.Input02JoystickEvents qualified as JoystickEvents
 import Examples.Input03GamepadPolling qualified as GamepadPolling
@@ -46,7 +47,8 @@ import Examples.Renderer20Blending qualified as Blending
 -- | Every ported example, keyed by the path SDL uses for it.
 examples :: [(Text, Example)]
 examples =
-  [ ("storage/user", StorageUser.example)
+  [ ("audio/simple-playback", AudioSimplePlayback.example)
+  , ("storage/user", StorageUser.example)
   , ("misc/power", Power.example)
   , ("misc/clipboard", Clipboard.example)
   , ("misc/locale", Locale.example)
