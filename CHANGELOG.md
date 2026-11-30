@@ -16,8 +16,7 @@ adheres to the [Haskell Package Versioning Policy](https://pvp.haskell.org).
   - `SDL_EVENT_CLIPBOARD_UPDATE` was never decoded, so `ClipboardChanged`
     could not be observed;
   - mouse wheel events always reported `flipped = False`, because the
-    direction field was ignored, and the two remaining window-event
-  classifications were guesses against a range whose upper bound was wrong.
+    direction field was ignored.
 - `Events.MouseWheel`'s first field is now `delta`, matching the other
   records in the library.
 - `windowTypeOf` and `isWindowType` are exported so the classification can be
