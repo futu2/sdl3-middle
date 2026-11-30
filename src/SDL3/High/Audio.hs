@@ -31,6 +31,7 @@ module SDL3.High.Audio
     -- * Streams
   , Stream
   , withPlaybackStream
+  , withPlaybackStreamCallback
   , openPlaybackStream
   , closeStream
 
@@ -60,7 +61,7 @@ import Data.Int (Int16, Int32)
 import Data.Word (Word8)
 import Data.Text qualified as Text
 import Foreign.Marshal.Alloc (alloca, mallocBytes)
-import Foreign.Ptr (Ptr, castPtr, nullFunPtr, nullPtr, plusPtr)
+import Foreign.Ptr (FunPtr, Ptr, castFunPtr, castPtr, freeHaskellFunPtr, nullFunPtr, nullPtr, plusPtr)
 import Foreign.Storable (peek, poke, pokeElemOff)
 
 import SDL3.High.Internal (check, checkPtr, constPtr, withText)
@@ -143,6 +144,47 @@ openPlaybackStream spec =
     poke specPtr (toAudioSpec spec)
     ptr <- SDL.openAudioDeviceStreamSafe SDL.SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK (constPtr specPtr) (SDL.SDL_AudioStreamCallback nullFunPtr) (castPtr nullPtr)
     Stream <$> checkPtr "SDL_OpenAudioDeviceStream" ptr
+
+-- | The C signature SDL calls when it needs more audio: user data, the stream,
+-- how many additional bytes it can take, and the total requested.
+type RawFeed = Ptr () -> Ptr () -> Int32 -> Int32 -> IO ()
+
+foreign import ccall "wrapper"
+  mkFeedWrapper :: RawFeed -> IO (FunPtr RawFeed)
+
+-- | Open a stream whose buffer SDL refills by calling back into Haskell.
+--
+-- The callback runs on SDL's audio thread, so it must not block or allocate
+-- unboundedly; it should just fill the buffer and return. 'queueSamples' is
+-- the friendlier API for everything else.
+--
+-- The callback receives the number of additional bytes the stream can accept
+-- and the total the device requested. A typical implementation generates that
+-- many bytes and queues them.
+withPlaybackStreamCallback :: Spec -> (Stream -> Int -> IO ()) -> (Stream -> IO a) -> IO a
+withPlaybackStreamCallback spec feed body =
+  bracket acquire release (body . fst)
+ where
+  acquire = do
+    -- The callback wrapper is allocated once and freed with the stream.
+    raw <- mkFeedWrapper \_userData streamPtr additional _total -> do
+      let stream = Stream (castPtr streamPtr)
+      feed stream (fromIntegral additional)
+    alloca \specPtr ->
+      alloca \funPtrPtr -> do
+        poke specPtr (toAudioSpec spec)
+        poke funPtrPtr raw
+        streamPtr <-
+          SDL.openAudioDeviceStreamSafe
+            SDL.SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK
+            (constPtr specPtr)
+            (SDL.SDL_AudioStreamCallback (castFunPtr raw))
+            (castPtr nullPtr)
+        stream <- Stream <$> checkPtr "SDL_OpenAudioDeviceStream" streamPtr
+        pure (stream, raw)
+  release (stream, raw) = do
+    closeStream stream
+    freeHaskellFunPtr raw
 
 -- | Close a stream, stopping its device.
 closeStream :: Stream -> IO ()
