@@ -174,39 +174,43 @@ freeCells cells =
   , not (Map.member (x, y) cells)
   ]
 
--- | Advance the game by one step.
-step :: World -> World
-step world
-  | collided = initialWorld
-  | ateFood = grow moved
-  | otherwise = moved
- where
-  moved = advance world
-  collided = hitsSelf world (wrap (move world.nextDirection world.headAt))
-  ateFood = Map.member moved.headAt world.cells && isFood moved.headAt world
-  grow w = addFood w {pendingGrowth = w.pendingGrowth + 1}
-
--- | Will the head land on the body?
---
--- The tail cell is exempt when the tail is about to move, because the snake is
--- vacating it in the same step; counting it would make a one-cell snake die
--- immediately.
-hitsSelf :: World -> (Int, Int) -> Bool
-hitsSelf world position = case Map.lookup position world.cells of
-  Just (SnakeCell _) -> position /= vacating
-  _ -> False
- where
-  vacating = if world.pendingGrowth == 0 then world.tailAt else (-1, -1)
-
--- | Did the snake move onto food?
+-- | Is this cell food in the given world?
 isFood :: (Int, Int) -> World -> Bool
 isFood position world = case Map.lookup position world.cells of
   Just FoodCell -> True
   _ -> False
 
--- | Move both ends of the snake by one cell.
-advance :: World -> World
-advance world =
+-- | Advance the game by one step.
+--
+-- Whether the snake eats is decided *before* it moves, because that decides
+-- whether its tail moves. The older version moved first and checked afterwards,
+-- which let the tail slide out from under the head on the very step the food
+-- was eaten: a snake of length one came back as length three.
+step :: World -> World
+step world
+  | collided = initialWorld
+  | eats = addFood (advance world True)
+  | otherwise = advance world False
+ where
+  target = wrap (move world.nextDirection world.headAt)
+  eats = isFood target world
+  collided = case Map.lookup target world.cells of
+    Just (SnakeCell _) -> target /= vacating
+    _ -> False
+  -- The tail cell is exempt when it is about to be vacated, which it is unless
+  -- this step is one of growth.
+  vacating =
+    if not eats && world.pendingGrowth == 0
+      then world.tailAt
+      else (-1, -1)
+
+-- | Move the snake by one cell, optionally leaving the tail where it is.
+--
+-- @growing@ says food was eaten on this very step. Either condition keeps the
+-- tail put: eating now, or an earlier meal still being paid out through
+-- 'pendingGrowth'.
+advance :: World -> Bool -> World
+advance world growing =
   world
     { cells = withTail
     , headAt = newHead
@@ -217,17 +221,14 @@ advance world =
  where
   newHead = wrap (move world.nextDirection world.headAt)
   -- A cell records the direction the snake *leaves* it in, which is only known
-  -- once the head has moved on. Storing the direction it was entered in instead
-  -- makes the tail leave a corner the way the old straight segment came in, so
-  -- turning adds a phantom cell and loses another: the body comes apart.
+  -- once the head has moved on. Storing the direction it was entered in makes
+  -- the tail leave a corner the way the old straight segment came in, so
+  -- turning adds a phantom cell and loses a real one: the body comes apart.
   withTurn = Map.insert world.headAt (SnakeCell world.nextDirection) world.cells
-  -- Insert the new head, then drop the old tail cell unless the snake is
-  -- growing.
   withHead = Map.insert newHead (SnakeCell world.nextDirection) withTurn
-  newTail = if world.pendingGrowth == 0 then wrap (move (directionLeaving withTurn world.tailAt) world.tailAt) else world.tailAt
-  withTail
-    | world.pendingGrowth == 0 = Map.delete world.tailAt withHead
-    | otherwise = withHead
+  tailMoves = not growing && world.pendingGrowth == 0
+  newTail = if tailMoves then wrap (move (directionLeaving withTurn world.tailAt) world.tailAt) else world.tailAt
+  withTail = if tailMoves then Map.delete world.tailAt withHead else withHead
 
 -- | The direction the snake leaves a cell in, or 'DirRight' for a cell that
 -- holds no snake part (which the caller has already ruled out).

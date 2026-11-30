@@ -6,6 +6,13 @@ adheres to the [Haskell Package Versioning Policy](https://pvp.haskell.org).
 
 ### Fixed
 
+- Eating the first piece of food made the snake jump from length one to three.
+  The step moved the snake and *then* asked whether it had eaten, so on the step
+  the food was taken the tail slid out from under the head and the new head
+  landed behind where the tail used to be — the body counted two cells more than
+  it should have. Whether the snake eats is now decided before it moves, and
+  that answer is passed to the move, which keeps the tail put when the answer
+  is yes.
 - Turning the snake used to break its length. Each cell stored the direction it
   had been *entered* from, so when the tail left a corner it walked out the way
   the old straight segment came in: the body gained a phantom cell in one place
