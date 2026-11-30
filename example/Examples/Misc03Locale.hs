@@ -4,7 +4,6 @@
 module Examples.Misc03Locale (example) where
 
 import Data.Text (Text)
-import Data.Text qualified as Text
 
 import Examples.Common qualified as C
 

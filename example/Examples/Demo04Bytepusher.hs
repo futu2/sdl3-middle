@@ -17,16 +17,13 @@
 -- screen exactly as the C original does.
 module Examples.Demo04Bytepusher (example) where
 
-import Control.Exception (SomeException, catch)
-import Data.Bits (shiftL, shiftR, (.&.), (.|.))
+import Data.Bits (shiftL, (.&.), (.|.))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
 import Data.IORef (IORef, newIORef, readIORef, writeIORef)
-import Data.Text qualified as Text
-import Data.Word (Word16, Word32, Word64, Word8)
+import Data.Word (Word16, Word64, Word8)
 
 import Examples.Common qualified as C
-import Examples.Common (Env (..))
 
 import SDL3.High
 import SDL3.High.Time qualified as Time
@@ -40,15 +37,11 @@ ramSize :: Int
 ramSize = 0x1000000
 
 -- | Each frame produces exactly this many audio samples.
-samplesPerFrame :: Int
-samplesPerFrame = 256
 
 -- | Well-known addresses, from the BytePusher specification.
-ioKeyboard, ioPc, ioScreenPage, ioAudioBank :: Int
-ioKeyboard = 0
+ioPc, ioScreenPage :: Int
 ioPc = 2
 ioScreenPage = 5
-ioAudioBank = 6
 
 -- | Registers that point at the screen and audio buffers live just past the
 -- fixed IO addresses.
@@ -60,8 +53,7 @@ data Vm = Vm
 
 data State = State
   { vm :: IORef Vm
-  , screen :: !Texture
-  , audio :: !(Maybe Stream)
+, screen :: !Texture
   , accumulator :: IORef Word64
   , lastTick :: IORef Word64
   }
@@ -80,20 +72,19 @@ example =
     (Size 512 512)
     (\env -> do
       screen <- createTexture env.renderer rgba8888 TextureStreaming (Size (fromIntegral screenWidth) (fromIntegral screenHeight))
-      voice <- tryAudio
       vmRef <- newIORef (Vm (ByteString.replicate ramSize 0) 0 False)
       accumulator <- newIORef 0
       lastTick <- newIORef 0
-      pure (State vmRef screen voice accumulator lastTick))
+      pure (State vmRef screen accumulator lastTick))
     handleEvent
     \env state -> do
-      now <- Time.ticksNS
+      stamp <- Time.ticksNS
       previous <- readIORef state.lastTick
-      writeIORef state.lastTick now
+      writeIORef state.lastTick stamp
       -- Run as many VM steps as fit in the elapsed time, capped so a long
       -- pause does not spiral.
       accumulated <- readIORef state.accumulator
-      let elapsed = now - previous
+      let elapsed = stamp - previous
           total = accumulated + elapsed * framesPerSecond
           steps = min 5 (total `div` nsPerSecond)
       writeIORef state.accumulator (total - steps * nsPerSecond)
@@ -111,18 +102,6 @@ example =
       drawDebugText r 8 24 "Run a program by providing a .bp file."
       pure state
 
--- | Open an audio stream, or give up quietly if there is no device.
-tryAudio :: IO (Maybe Stream)
-tryAudio =
-  ( Just
-      <$> openPlaybackStream
-        defaultSpec {frequency = samplesPerFrame * 60, format = S16}
-  )
-    `catchAny` \_ -> pure Nothing
-
-catchAny :: IO a -> (SomeException -> IO a) -> IO a
-catchAny = catch
-
 -- | Run the single BytePusher instruction a number of times.
 iterateSteps :: Int -> Vm -> Vm
 iterateSteps 0 machine = machine
@@ -137,21 +116,25 @@ iterateSteps n machine = iterateSteps (n - 1) (step machine)
 step :: Vm -> Vm
 step machine =
   machine
-    { ram = runProgram machine.ram (read24 machine.ram ioPc)
+    { ram = runProgram (read24 machine.ram ioPc) machine.ram
     , keystate = machine.keystate
     , running = True
     }
  where
-  runProgram bytes = go (0 :: Int)
+  runProgram = go (0 :: Int)
    where
-    go i pc
+    -- Each iteration carries the buffer forward, because the byte it writes can
+    -- be read by a later copy in the same frame. Passing the original `bytes`
+    -- instead would make every write a no-op — which is exactly the bug this
+    -- shape avoids.
+    go i pc bytes
       | i >= screenWidth * screenHeight = bytes
       | otherwise =
-          let source = read24 bytes pc
-              destination = read24 bytes (pc + 3)
+          let srcAddr = read24 bytes pc
+              dstAddr = read24 bytes (pc + 3)
               next = read24 bytes (pc + 6)
-              updated = writeByteAt destination (ByteString.index bytes (source `mod` ramSize)) bytes
-           in go (i + 1) next
+              updated = writeByteAt dstAddr (ByteString.index bytes (srcAddr `mod` ramSize)) bytes
+           in go (i + 1) next updated
 
 -- | Read a big-endian 24-bit address.
 read24 :: ByteString -> Int -> Int
@@ -160,16 +143,6 @@ read24 bytes address =
       b1 = fromIntegral (ByteString.index bytes (address + 1)) :: Int
       b2 = fromIntegral (ByteString.index bytes (address + 2)) :: Int
    in (b0 `shiftL` 16) .|. (b1 `shiftL` 8) .|. b2
-
--- | Read a big-endian 16-bit value.
-read16 :: ByteString -> Int -> Word16
-read16 bytes address =
-  let b0 = fromIntegral (ByteString.index bytes address) :: Word16
-      b1 = fromIntegral (ByteString.index bytes (address + 1)) :: Word16
-   in (b0 `shiftL` 8) .|. b1
-
-readByteAt :: Vm -> Int -> Word8
-readByteAt machine address = ByteString.index machine.ram (address `mod` ramSize)
 
 writeByteAt :: Int -> Word8 -> ByteString -> ByteString
 writeByteAt address value bytes =

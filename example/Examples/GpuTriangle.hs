@@ -16,7 +16,7 @@ import Data.Text qualified as Text
 import qualified System.IO
 
 import Examples.Common qualified as C
-import Examples.Common (Env (..))
+import Examples.Common ()
 
 import SDL3.High
 import SDL3.High.Gpu qualified as Gpu
@@ -73,7 +73,7 @@ example =
       drawDebugText r 8 8 state.status
       pure ()
 
-buildScene :: Env -> IO (Gpu.Device, Gpu.Shader, Gpu.Shader, Gpu.Buffer, IORef (Maybe Gpu.GraphicsPipeline))
+buildScene :: AppEnv -> IO (Gpu.Device, Gpu.Shader, Gpu.Shader, Gpu.Buffer, IORef (Maybe Gpu.GraphicsPipeline))
 buildScene env = do
   device <- Gpu.openDevice
   Gpu.claimWindow device env.window
@@ -83,7 +83,7 @@ buildScene env = do
   pipelineRef <- newIORef Nothing
   pure (device, vs, fs, vertices, pipelineRef)
 
-drawFrame :: Env -> Gpu.Device -> Gpu.Shader -> Gpu.Shader -> Gpu.Buffer -> IORef (Maybe Gpu.GraphicsPipeline) -> IO ()
+drawFrame :: AppEnv -> Gpu.Device -> Gpu.Shader -> Gpu.Shader -> Gpu.Buffer -> IORef (Maybe Gpu.GraphicsPipeline) -> IO ()
 drawFrame env device vs fs vertices pipelineRef = do
   format <- Gpu.swapchainFormat device env.window
   existing <- readIORef pipelineRef
