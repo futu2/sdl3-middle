@@ -10,7 +10,6 @@ module Examples.Common
   , Example (title, size, run)
   , mkExample
   , mkExampleWith
-  , isQuitEvent
   , isEscape
   , checkerPixels
   , checkerTexture
@@ -120,11 +119,6 @@ mkExampleWith title logicalSize onInit onEvent onFrame =
   foldEvents env handle st (event : rest) = do
     st' <- handle env st event
     foldEvents env handle st' rest
-
--- | Should the example stop? Both the window close button and @Esc@ count.
-isQuitEvent :: Event -> Bool
-isQuitEvent Quit = True
-isQuitEvent event = isEscape event
 
 -- | Is this the Escape key going down?
 isEscape :: Event -> Bool

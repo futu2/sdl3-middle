@@ -8,7 +8,8 @@
 -- per-area modules are the better choice once a program grows; this umbrella
 -- exists so examples and small tools stay one import short.
 module SDL3.High
-  ( module SDL3.High.Color
+  ( module SDL3.High.App
+  , module SDL3.High.Color
   , module SDL3.High.Events
   , module SDL3.High.Geometry
   , module SDL3.High.Key
@@ -23,6 +24,7 @@ module SDL3.High
   , sdlExceptionMessage
   ) where
 
+import SDL3.High.App
 import SDL3.High.Color
 import SDL3.High.Events
 import SDL3.High.Geometry

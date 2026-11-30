@@ -24,6 +24,13 @@ adheres to the [Haskell Package Versioning Policy](https://pvp.haskell.org).
 
 ### Added
 
+- New `SDL3.High.App` module: `runApp` supplies the whole application loop —
+  subsystem and window setup, event dispatch into a threaded state value,
+  frame pacing (`atMost`/`unlimited`), cooperative shutdown with `requestQuit`
+  and Escape handling through `isQuitEvent`, and teardown that is safe when a
+  callback throws. `runFrames` runs a fixed number of frames headlessly, for
+  tests and the example runner.
+
 - New `SDL3.High.Key` module: `Key` is a newtype over SDL's scancode with a
   pattern synonym for all 249 keys SDL names (`KeyEscape`, `KeySpace`,
   `KeyA`, `KeyF1`, `KeyKpEnter`, …). `KeyEvent` now carries a `Key` instead

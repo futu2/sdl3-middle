@@ -4,6 +4,7 @@ module Main (main) where
 
 import Control.Exception (try)
 import Data.Either (isLeft)
+import Data.IORef (IORef, modifyIORef', newIORef, readIORef)
 import System.Environment (lookupEnv, setEnv)
 import System.Exit (exitFailure)
 import Test.HUnit
@@ -35,6 +36,7 @@ tests =
     [ TestLabel "geometry" geometryTests
     , TestLabel "color" colorTests
     , TestLabel "session" sessionTests
+    , TestLabel "app" appTests
     , TestLabel "render" renderTests
     , TestLabel "surface" surfaceTests
     , TestLabel "events" eventTests
@@ -189,6 +191,51 @@ eventTests =
     , "window events are inside the range" ~:
         isWindowType 528 ~? "close request is a window event"
     ]
+
+-- | 'runFrames' is the headless path: it needs no duration, display or user,
+-- so it exercises the real loop without a window manager.
+appTests :: Test
+appTests =
+  TestList
+    [ "runFrames draws the requested number of frames" ~:
+        withSdl [Video, Events] do
+          frames <- newIORef (0 :: Int)
+          runFrames 3 (counterApp frames)
+          drawn <- readIORef frames
+          assertEqual "frame count" 3 drawn
+    , "runFrames runs appInit once, before any frame" ~:
+        withSdl [Video, Events] do
+          order <- newIORef ([] :: [String])
+          runFrames 2 (orderingApp order)
+          seen <- readIORef order
+          assertEqual "order" ["init", "frame", "frame"] seen
+    , "runFrames 0 initialises but draws nothing" ~:
+        withSdl [Video, Events] do
+          frames <- newIORef (0 :: Int)
+          runFrames 0 (counterApp frames)
+          drawn <- readIORef frames
+          assertEqual "frame count" 0 drawn
+    ]
+
+-- | The smallest application that records how many frames it drew.
+counterApp :: IORef Int -> App ()
+counterApp frames =
+  (defaultConfig ())
+    { appTitle = "test-counter"
+    , appSize = Size 32 24
+    , appFrame = \_ () -> modifyIORef' frames (+ 1)
+    }
+
+-- | Records when 'appInit' and each frame ran, in one shared list.
+orderingApp :: IORef [String] -> App ()
+orderingApp order =
+  (defaultConfig ())
+    { appTitle = "test-ordering"
+    , appSize = Size 32 24
+    , appInit = \_ -> modifyIORef' order (<> ["init"])
+    , appFrame = \_ () -> modifyIORef' order (<> ["frame"])
+    }
+
 
 renderTests :: Test
 renderTests =

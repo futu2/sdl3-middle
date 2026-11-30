@@ -76,6 +76,7 @@ construction side, because the config's type is known from `withWindow`.
 | `SDL3.High.Render` | `Renderer`, drawing primitives, clipping, VSync, pixel readback |
 | `SDL3.High.Events` | `Event`, polling, window event types |
 | `SDL3.High.Key` | `Key`, pattern synonyms for all 249 named keys |
+| `SDL3.High.App` | `runApp`, `runFrames`, frame pacing, cooperative quit |
 | `SDL3.High.Color` | `Color`, `FColor`, a named palette, pixel formats |
 | `SDL3.High.Geometry` | `Point`, `Size`, `Rect`, `FRect`, display bounds |
 | `SDL3.High.Surface` | CPU pixel buffers, filling, BMP I/O, reading the screen back |
@@ -200,6 +201,43 @@ elapsed <- nanosSince start
 limitFrameRate 60 elapsed
 ```
 
+
+## Writing an application
+
+`SDL3.High.App` turns the standard SDL loop into a value. You describe the
+application; the library supplies setup, event dispatch, frame pacing, and
+teardown in the right order:
+
+```haskell
+{-# LANGUAGE BlockArguments #-}
+{-# LANGUAGE OverloadedRecordDot #-}
+
+import SDL3.High
+
+data World = World {ball :: FPoint, speed :: FPoint}
+
+main :: IO ()
+main =
+  runApp (defaultConfig (World (FPoint 100 100) (FPoint 120 90)))
+    { appTitle = "bounce"
+    , appSize = Size 640 480
+    , appFrame = \app world -> do
+        clear app.renderer (rgb 18 22 34)
+        setDrawColor app.renderer crimson
+        fillRect app.renderer (FRect world.ball.x world.ball.y 32 32)
+    }
+```
+
+What the loop gives you, without the boilerplate:
+
+* `withSdl`, `withWindow` and `withRenderer` are bracketed, so a throwing
+  callback still tears everything down.
+* `Quit` and Escape stop the loop; anything else, call `requestQuit`.
+* `appFrameRate` paces frames (`atMost 60`, or `unlimited`).
+* `appDuration` bounds a run, which is what the examples use to exit on their
+  own.
+* `runFrames n app` draws exactly `n` frames with no clock and no display,
+  which is how the tests cover the loop.
 
 ## Ported SDL3 examples
 

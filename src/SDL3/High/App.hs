@@ -1,0 +1,249 @@
+-- | The application loop.
+--
+-- Nearly every SDL program is the same shape: bring up a window and renderer,
+-- drain events, draw a frame, repeat until the user quits. Writing that out by
+-- hand means repeating the same fifteen lines of setup, getting the teardown
+-- order right, and remembering to handle 'Quit' — and a program that forgets
+-- needs a force-kill.
+--
+-- This module packages the shape once. An application supplies what it draws
+-- and how it reacts; 'runApp' supplies the rest:
+--
+-- > data World = World {ball :: FPoint, speed :: FPoint}
+-- >
+-- > main :: IO ()
+-- > main = runApp defaultConfig
+-- >   { appTitle = "bounce"
+-- >   , appSize = Size 640 480
+-- >   , appInit = \_ -> pure (World (FPoint 100 100) (FPoint 120 90))
+-- >   , appFrame = \app world -> do
+-- >       clear app.renderer black
+-- >       setDrawColor app.renderer crimson
+-- >       fillRect app.renderer (FRect world.ball.x world.ball.y 32 32)
+-- >   }
+--
+-- The loop tears down in the right order whether or not a callback throws,
+-- stops on 'Quit' or Escape, and paces frames to a target rate.
+module SDL3.High.App
+  ( -- * Description
+    App (..)
+  , AppEnv (..)
+  , defaultConfig
+
+    -- * Running
+  , runApp
+  , runAppWith
+  , runFrames
+
+    -- * Frame pacing
+  , FrameRate
+  , unlimited
+  , atMost
+
+    -- * Cooperative shutdown
+  , requestQuit
+  , quitting
+
+    -- * Helpers
+  , isQuitEvent
+  ) where
+
+import Control.Monad (foldM, when)
+import Data.IORef (IORef, newIORef, readIORef, writeIORef)
+import Data.Text (Text)
+import Prelude hiding (init)
+
+import SDL3.High.Events (Event (..), isKey, pollEvents)
+import SDL3.High.Geometry (Size (..))
+import SDL3.High.Init
+  ( AppMetadata (..)
+  , Subsystem (..)
+  , Version
+  , getVersion
+  , setAppMetadata
+  , withSdl
+  )
+import SDL3.High.Key (Key, pattern KeyEscape)
+import SDL3.High.Render (Renderer, present, setLogicalSize, withRenderer)
+import SDL3.High.Time qualified as Time
+import SDL3.High.Window (Window, WindowConfig (..), defaultWindowConfig, flagResizable, withWindow)
+
+-- | How fast to run the loop.
+--
+-- 'unlimited' spins as fast as the machine allows, which is right for a
+-- benchmark and wrong for a desktop application: it will pin a core.
+newtype FrameRate = FrameRate (Maybe Double)
+
+-- | Draw as fast as possible.
+unlimited :: FrameRate
+unlimited = FrameRate Nothing
+
+-- | Target a frame rate in frames per second.
+atMost :: Double -> FrameRate
+atMost fps
+  | fps <= 0 = unlimited
+  | otherwise = FrameRate (Just fps)
+
+-- | What 'runApp' provides to an application's callbacks.
+data AppEnv = AppEnv
+  { -- | The window being drawn into.
+    window :: Window
+  , -- | The renderer for that window, with its logical size already set.
+    renderer :: Renderer
+  , -- | The version of SDL in use, for diagnostics.
+    sdlVersion :: Version
+  , -- | Set this to make the loop exit at the next frame boundary.
+    quitRequested :: IORef Bool
+  }
+
+-- | An application: its startup state, and how it responds each frame.
+--
+-- The @state@ type is whatever the application needs. It is threaded through
+-- the callbacks rather than kept in mutable globals, so an application with
+-- little state can use @()@.
+data App state = App
+  { -- | Window title, also used as the application name.
+    appTitle :: Text
+  , -- | Window size in pixels.
+    appSize :: Size
+  , -- | Whether the window can be resized.
+    appResizable :: Bool
+  , -- | The initial state, built once the window and renderer exist.
+    appInit :: AppEnv -> IO state
+  , -- | Handle one event, returning the possibly updated state.
+    appEvent :: AppEnv -> state -> Event -> IO state
+  , -- | Draw one frame.
+    appFrame :: AppEnv -> state -> IO ()
+  , -- | Target frame rate.
+    appFrameRate :: FrameRate
+  , -- | Stop after this many seconds. 'Nothing' runs until quit.
+    --
+    -- This is for the examples and for headless testing; a real application
+    -- leaves it as 'Nothing'.
+    appDuration :: Maybe Double
+  }
+
+-- | An application that runs until quit, at 60 fps, resizable, whose state
+-- starts as the value you give it. Override any field with record update.
+defaultConfig :: state -> App state
+defaultConfig initialState =
+  App
+    { appTitle = "sdl3"
+    , appSize = Size 640 480
+    , appResizable = True
+    , appInit = \_ -> pure initialState
+    , appEvent = \_ state _ -> pure state
+    , appFrame = \_ _ -> pure ()
+    , appFrameRate = atMost 60
+    , appDuration = Nothing
+    }
+
+-- | Ask the loop to stop at the next frame boundary.
+requestQuit :: AppEnv -> IO ()
+requestQuit env = writeIORef env.quitRequested True
+
+-- | Has a quit been requested?
+quitting :: AppEnv -> IO Bool
+quitting env = readIORef env.quitRequested
+
+-- | Should the loop stop because of this event?
+--
+-- A window close request and Escape both count. Nothing else does: an
+-- application that wants another key to quit handles it in 'appEvent' and
+-- calls 'requestQuit'.
+isQuitEvent :: Event -> Bool
+isQuitEvent Quit = True
+isQuitEvent (KeyDown k) = isKey k escapeKey
+isQuitEvent _ = False
+
+escapeKey :: Key
+escapeKey = KeyEscape
+
+-- | Run an application until it quits.
+runApp :: App state -> IO ()
+runApp = runAppWith (\_ -> pure ())
+
+-- | Run an application, calling a hook once the window and renderer exist but
+-- before the first frame.
+--
+-- The hook is where a program installs anything that needs the renderer, such
+-- as a texture loaded from disk or a font atlas.
+runAppWith :: (AppEnv -> IO ()) -> App state -> IO ()
+runAppWith setup app =
+  withSdl [Video, Events] do
+    setAppMetadata
+      AppMetadata
+        { name = app.appTitle
+        , version = "1.0"
+        , identifier = "com.example." <> app.appTitle
+        }
+    withWindow (windowConfig app) \win ->
+      withRenderer win \renderer -> do
+        setLogicalSize renderer app.appSize
+        quitRef <- newIORef False
+        version <- getVersion
+        let env = AppEnv {window = win, renderer = renderer, sdlVersion = version, quitRequested = quitRef}
+        setup env
+        state <- app.appInit env
+        startedAt <- Time.now
+        loop env app startedAt state
+
+-- | The loop proper. @startedAt@ anchors 'appDuration'.
+loop :: AppEnv -> App state -> Time.Nanos -> state -> IO ()
+loop env app startedAt state = do
+  frameStart <- Time.now
+  events <- pollEvents
+  state' <- foldM (app.appEvent env) state events
+  when (any isQuitEvent events) (requestQuit env)
+  askedToQuit <- quitting env
+  if askedToQuit
+    then pure ()
+    else do
+      app.appFrame env state'
+      present env.renderer
+      elapsed <- Time.nanosSince frameStart
+      case app.appFrameRate of
+        FrameRate Nothing -> pure ()
+        FrameRate (Just fps) -> Time.limitFrameRate fps elapsed
+      stillRunning <- withinDuration app startedAt
+      when stillRunning (loop env app startedAt state')
+
+-- | Has a bounded run used up its time?
+withinDuration :: App state -> Time.Nanos -> IO Bool
+withinDuration app startedAt = case app.appDuration of
+  Nothing -> pure True
+  Just seconds -> do
+    runFor <- Time.toSeconds <$> Time.nanosSince startedAt
+    pure (runFor < seconds)
+
+-- | Draw exactly @count@ frames and return, without pacing or waiting.
+--
+-- This is the headless path: it needs no duration, no display and no user, so
+-- it is what the example runner and the tests use to prove an application
+-- draws without crashing.
+runFrames :: Int -> App state -> IO ()
+runFrames count app =
+  withSdl [Video, Events] do
+    withWindow (windowConfig app) \win ->
+      withRenderer win \renderer -> do
+        setLogicalSize renderer app.appSize
+        quitRef <- newIORef False
+        version <- getVersion
+        let env = AppEnv {window = win, renderer = renderer, sdlVersion = version, quitRequested = quitRef}
+        state <- app.appInit env
+        mapM_ (\_ -> frameOnce env app state) [1 .. max 0 count]
+ where
+  frameOnce env a state = do
+    events <- pollEvents
+    state' <- foldM (a.appEvent env) state events
+    _ <- a.appFrame env state'
+    present env.renderer
+
+-- | The window a given 'App' asks for.
+windowConfig :: App state -> WindowConfig
+windowConfig app =
+  defaultWindowConfig
+    { title = app.appTitle
+    , size = app.appSize
+    , flags = if app.appResizable then flagResizable else mempty
+    }

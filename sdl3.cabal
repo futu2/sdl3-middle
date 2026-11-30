@@ -24,6 +24,7 @@ library
   exposed-modules:
       SDL3
       SDL3.High
+      SDL3.High.App
       SDL3.High.Color
       SDL3.High.Events
       SDL3.High.Geometry
