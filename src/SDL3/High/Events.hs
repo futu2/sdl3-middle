@@ -29,6 +29,8 @@ module SDL3.High.Events
   , MouseMotion (..)
   , MouseWheel (..)
   , WindowEventType (..)
+  , windowTypeOf
+  , isWindowType
 
     -- * Queries
   , hasEvent
@@ -50,12 +52,13 @@ import Foreign.Storable (peek)
 import GHC.Records (getField)
 
 import SDL3.High.Geometry (FPoint (..))
-import SDL3.High.Key (Key (..), keyToScancode)
+import SDL3.High.Key (Key (..))
 import SDL3.High.Internal (cbool, peekTextConst, throwSdl)
 import SDL3.High.Window (WindowId (..))
 import SDL3.Sys.Events qualified as SDL
 import SDL3.Sys.Keycode qualified as SDL.Keycode
 import SDL3.Sys.Keyboard qualified as SDL.Keyboard
+import SDL3.Sys.Mouse qualified as SDL.Mouse
 import SDL3.Sys.Scancode qualified as SDL.Scancode
 
 -- | The raw SDL event union.
@@ -87,7 +90,7 @@ data MouseMotion = MouseMotion
 
 -- | A wheel scroll.
 data MouseWheel = MouseWheel
-  { wheelDelta :: !FPoint
+  { delta :: !FPoint
   , flipped :: !Bool
   , pos :: !FPoint
   }
@@ -191,25 +194,29 @@ keyName code = peekTextConst =<< SDL.Keyboard.getKeyNameSafe code
 scancodeName :: SDL.Scancode.SDL_Scancode -> IO Text
 scancodeName code = peekTextConst =<< SDL.Keyboard.getScancodeNameSafe code
 
+-- | SDL's event type constants as the plain integers the union carries.
+eventCode :: SDL.SDL_EventType -> Word32
+eventCode = fromIntegral . getField @"unwrap"
+
 -- | Decode the union by reading its discriminant first, then projecting the
 -- member that matches. The union is 128 bytes and every member is a prefix of
 -- it, so a member paired with its own discriminant is always in bounds.
 decodeEvent :: Ptr SDL.SDL_Event -> IO Event
 decodeEvent eventPtr = do
   ty <- peek (castPtr eventPtr) :: IO Word32
-  case ty of
-    256 -> pure Quit
-    768 -> KeyDown <$> keyEvent
-    769 -> KeyUp <$> keyEvent
-    1024 -> mouseMotionEvent
-    1025 -> mouseButtonEvent MouseButtonDown
-    1026 -> mouseButtonEvent MouseButtonUp
-    1027 -> mouseWheelEvent
-    771 -> textInputEvent
-    513 -> windowEvent ty
-    other
-      | isWindowType other -> windowEvent other
-      | otherwise -> pure (Other other)
+  case () of
+    _
+      | ty == eventCode SDL.SDL_EVENT_QUIT -> pure Quit
+      | ty == eventCode SDL.SDL_EVENT_KEY_DOWN -> KeyDown <$> keyEvent
+      | ty == eventCode SDL.SDL_EVENT_KEY_UP -> KeyUp <$> keyEvent
+      | ty == eventCode SDL.SDL_EVENT_MOUSE_MOTION -> mouseMotionEvent
+      | ty == eventCode SDL.SDL_EVENT_MOUSE_BUTTON_DOWN -> mouseButtonEvent MouseButtonDown
+      | ty == eventCode SDL.SDL_EVENT_MOUSE_BUTTON_UP -> mouseButtonEvent MouseButtonUp
+      | ty == eventCode SDL.SDL_EVENT_MOUSE_WHEEL -> mouseWheelEvent
+      | ty == eventCode SDL.SDL_EVENT_TEXT_INPUT -> textInputEvent
+      | ty == eventCode SDL.SDL_EVENT_CLIPBOARD_UPDATE -> pure ClipboardChanged
+      | isWindowType ty -> windowEvent ty
+      | otherwise -> pure (Other ty)
  where
   keyEvent = do
     ev <- peek eventPtr
@@ -239,15 +246,17 @@ decodeEvent eventPtr = do
     let SDL.SDL_MouseWheelEvent
           { SDL.x = x
           , SDL.y = y
+          , SDL.direction = direction
           , SDL.mouse_x = mx
           , SDL.mouse_y = my
           } = getField @"wheel" ev
     pure
       ( MouseWheelEvent
           ( MouseWheel
-              (FPoint (realToFrac x) (realToFrac y))
-              False
-              (FPoint (realToFrac mx) (realToFrac my))
+              { delta = FPoint (realToFrac x) (realToFrac y)
+              , flipped = direction == SDL.Mouse.SDL_MOUSEWHEEL_FLIPPED
+              , pos = FPoint (realToFrac mx) (realToFrac my)
+              }
           )
       )
 
@@ -261,27 +270,29 @@ decodeEvent eventPtr = do
     let SDL.SDL_WindowEvent {SDL.windowID = ident} = getField @"window" ev
     pure (WindowEvent (WindowId ident) (windowTypeOf ty))
 
--- | SDL's window event range.
+-- | Is this one of SDL's window events?
 isWindowType :: Word32 -> Bool
-isWindowType ty = ty >= 512 && ty <= 560
+isWindowType ty = ty >= windowFirstTy && ty <= windowLastTy
+ where
+  windowFirstTy = eventCode SDL.SDL_EVENT_WINDOW_FIRST
+  windowLastTy = eventCode SDL.SDL_EVENT_WINDOW_LAST
 
+-- | Which window event, if this library models it.
 windowTypeOf :: Word32 -> WindowEventType
-windowTypeOf ty = case ty of
-  512 -> WindowShown
-  513 -> WindowHidden
-  514 -> WindowExposed
-  515 -> WindowMoved
-  516 -> WindowResized
-  517 -> WindowMinimized
-  518 -> WindowMaximized
-  519 -> WindowRestored
-  520 -> WindowCloseRequested
-  _ -> case ty of
-    524 -> WindowFocusGained
-    525 -> WindowFocusLost
-    526 -> WindowPixelSizeChanged
-    561 -> WindowOther
-    _ -> WindowOther
+windowTypeOf ty
+  | ty == eventCode SDL.SDL_EVENT_WINDOW_SHOWN = WindowShown
+  | ty == eventCode SDL.SDL_EVENT_WINDOW_HIDDEN = WindowHidden
+  | ty == eventCode SDL.SDL_EVENT_WINDOW_EXPOSED = WindowExposed
+  | ty == eventCode SDL.SDL_EVENT_WINDOW_MOVED = WindowMoved
+  | ty == eventCode SDL.SDL_EVENT_WINDOW_RESIZED = WindowResized
+  | ty == eventCode SDL.SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED = WindowPixelSizeChanged
+  | ty == eventCode SDL.SDL_EVENT_WINDOW_MINIMIZED = WindowMinimized
+  | ty == eventCode SDL.SDL_EVENT_WINDOW_MAXIMIZED = WindowMaximized
+  | ty == eventCode SDL.SDL_EVENT_WINDOW_RESTORED = WindowRestored
+  | ty == eventCode SDL.SDL_EVENT_WINDOW_FOCUS_GAINED = WindowFocusGained
+  | ty == eventCode SDL.SDL_EVENT_WINDOW_FOCUS_LOST = WindowFocusLost
+  | ty == eventCode SDL.SDL_EVENT_WINDOW_CLOSE_REQUESTED = WindowCloseRequested
+  | otherwise = WindowOther
 
 buttonOf :: Int -> MouseButton
 buttonOf n = case n of

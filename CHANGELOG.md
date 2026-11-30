@@ -4,6 +4,25 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to the [Haskell Package Versioning Policy](https://pvp.haskell.org).
 
+### Fixed
+
+- Event decoding now uses SDL's own `SDL_EVENT_*` constants instead of
+  hand-copied integers. This fixes five bugs:
+  - every window event was off by two, so `WindowShown`, `WindowHidden`,
+    `WindowExposed`, `WindowMoved`, `WindowResized`, `WindowMinimized`,
+    `WindowMaximized`, `WindowRestored`, `WindowFocusGained`,
+    `WindowFocusLost`, `WindowCloseRequested` and `WindowPixelSizeChanged`
+    never matched the event that carried them;
+  - `SDL_EVENT_CLIPBOARD_UPDATE` was never decoded, so `ClipboardChanged`
+    could not be observed;
+  - mouse wheel events always reported `flipped = False`, because the
+    direction field was ignored, and the two remaining window-event
+  classifications were guesses against a range whose upper bound was wrong.
+- `Events.MouseWheel`'s first field is now `delta`, matching the other
+  records in the library.
+- `windowTypeOf` and `isWindowType` are exported so the classification can be
+  tested without a display.
+
 ### Added
 
 - New `SDL3.High.Key` module: `Key` is a newtype over SDL's scancode with a

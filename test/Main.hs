@@ -37,6 +37,7 @@ tests =
     , TestLabel "session" sessionTests
     , TestLabel "render" renderTests
     , TestLabel "surface" surfaceTests
+    , TestLabel "events" eventTests
     ]
 
 geometryTests :: Test
@@ -153,6 +154,41 @@ surfaceTests =
 -- | A window nobody sees, for tests that still need a real renderer.
 testWindowConfig :: WindowConfig
 testWindowConfig = defaultWindowConfig {flags = flagHidden}
+
+-- | The window-event numbers were originally written by hand and were all off
+-- by two, so the classifier is pinned against SDL's own constants here.
+eventTests :: Test
+eventTests =
+  TestList
+    [ "window has been shown" ~:
+        windowTypeOf 514 ~?= WindowShown
+    , "window has been hidden" ~:
+        windowTypeOf 515 ~?= WindowHidden
+    , "window has been exposed" ~:
+        windowTypeOf 516 ~?= WindowExposed
+    , "window has been moved" ~:
+        windowTypeOf 517 ~?= WindowMoved
+    , "window has been resized" ~:
+        windowTypeOf 518 ~?= WindowResized
+    , "window pixel size changed" ~:
+        windowTypeOf 519 ~?= WindowPixelSizeChanged
+    , "window has been minimized" ~:
+        windowTypeOf 521 ~?= WindowMinimized
+    , "window has been maximized" ~:
+        windowTypeOf 522 ~?= WindowMaximized
+    , "window has been restored" ~:
+        windowTypeOf 523 ~?= WindowRestored
+    , "window gained focus" ~:
+        windowTypeOf 526 ~?= WindowFocusGained
+    , "window lost focus" ~:
+        windowTypeOf 527 ~?= WindowFocusLost
+    , "window close requested" ~:
+        windowTypeOf 528 ~?= WindowCloseRequested
+    , "a quit event is not a window event" ~:
+        not (isWindowType 256) ~? "quit is outside the window range"
+    , "window events are inside the range" ~:
+        isWindowType 528 ~? "close request is a window event"
+    ]
 
 renderTests :: Test
 renderTests =
