@@ -20,7 +20,7 @@ example =
     (\_ -> pure ())
     (\_ _ _ -> pure ())
     \env () -> do
-      let r = envRenderer env
+      let r = env.renderer
       setDrawColor r (rgb 100 100 100)
       clearWithCurrent r
 
@@ -43,10 +43,10 @@ example =
 
 spoke :: Renderer -> Int -> Int -> IO ()
 spoke r seed i = do
-  let size = 30.0
+  let spokeLength = 30.0
       x = 320.0
-      y = 95.0 - size / 2
+      y = 95.0 - spokeLength / 2
       radians = fromIntegral i * (pi / 180)
       tint k = fromIntegral ((seed * 37 + i * 11 + k * 53) `mod` 256) :: Word8
   setDrawColor r (rgb (tint 1) (tint 2) (tint 3))
-  drawLine r x y (x + cos radians * size) (y + sin radians * size)
+  drawLine r x y (x + cos radians * spokeLength) (y + sin radians * spokeLength)

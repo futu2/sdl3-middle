@@ -23,12 +23,12 @@ example =
   C.mkExample
     "examples/renderer/read-pixels"
     (Size 640 480)
-    (\env -> checkerTexture (envRenderer env) (round textureWidth) (round textureHeight))
+    (\env -> checkerTexture (env.renderer) (round textureWidth) (round textureHeight))
     (\_ _ _ -> pure ())
     \env texture -> do
       ms <- Time.ticksMS
       let rotation = fromIntegral (ms `mod` 2000) / 2000 * 360 :: Double
-          r = envRenderer env
+          r = env.renderer
           dst = FRect ((640 - textureWidth) / 2) ((480 - textureHeight) / 2) textureWidth textureHeight
       setDrawColor r (rgb 0 0 0)
       clearWithCurrent r

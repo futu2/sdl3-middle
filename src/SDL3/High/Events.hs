@@ -63,8 +63,8 @@ type EventHandle = SDL.SDL_Event
 
 -- | A keyboard action.
 data KeyEvent = KeyEvent
-  { keyScancode :: !SDL.Scancode.SDL_Scancode
-  , keyRepeated :: !Bool
+  { scancode :: !SDL.Scancode.SDL_Scancode
+  , repeated :: !Bool
   }
   deriving stock (Eq, Show)
 
@@ -80,16 +80,16 @@ data MouseButton
 
 -- | A mouse move, with both absolute and relative coordinates.
 data MouseMotion = MouseMotion
-  { motionPosition :: !FPoint
-  , motionDelta :: !FPoint
+  { pos :: !FPoint
+  , delta :: !FPoint
   }
   deriving stock (Eq, Show)
 
 -- | A wheel scroll.
 data MouseWheel = MouseWheel
   { wheelDelta :: !FPoint
-  , wheelFlipped :: !Bool
-  , wheelPosition :: !FPoint
+  , flipped :: !Bool
+  , pos :: !FPoint
   }
   deriving stock (Eq, Show)
 
@@ -389,4 +389,4 @@ keyScancodeOf = \case
 
 -- | Test whether a key event is for a particular key.
 isKey :: KeyEvent -> Key -> Bool
-isKey event key = keyScancode event == keyScancodeOf key
+isKey event key = event.scancode == keyScancodeOf key

@@ -121,6 +121,9 @@
           ];
           default-extensions = [
             "BlockArguments"
+            "DuplicateRecordFields"
+            "NoFieldSelectors"
+            "OverloadedRecordDot"
             "DataKinds"
             "DeriveAnyClass"
             "DeriveGeneric"
@@ -144,8 +147,11 @@
           default-extensions = [
             "BlockArguments"
             "DerivingStrategies"
+            "DuplicateRecordFields"
             "LambdaCase"
             "NamedFieldPuns"
+            "NoFieldSelectors"
+            "OverloadedRecordDot"
             "OverloadedStrings"
             "RecordWildCards"
           ];
@@ -157,9 +163,12 @@
           dependencies = ["sdl3" "HUnit"];
           default-extensions = [
             "BlockArguments"
+            "DuplicateRecordFields"
             "ImportQualifiedPost"
             "LambdaCase"
             "NamedFieldPuns"
+            "NoFieldSelectors"
+            "OverloadedRecordDot"
             "OverloadedStrings"
             "RecordWildCards"
           ];

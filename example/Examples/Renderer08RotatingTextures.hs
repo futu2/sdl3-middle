@@ -18,7 +18,7 @@ example =
   C.mkExample
     "examples/renderer/rotating-textures"
     (Size 640 480)
-    (\env -> checkerTexture (envRenderer env) textureWidth textureHeight)
+    (\env -> checkerTexture (env.renderer) textureWidth textureHeight)
     (\_ _ _ -> pure ())
     \env texture -> do
       ms <- Time.ticksMS
@@ -26,7 +26,7 @@ example =
           rotation = phase / 2000 * 360
           w = fromIntegral textureWidth
           h = fromIntegral textureHeight
-          r = envRenderer env
+          r = env.renderer
       setDrawColor r (rgb 0 0 0)
       clearWithCurrent r
       drawTextureRotated

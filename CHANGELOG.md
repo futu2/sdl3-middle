@@ -4,6 +4,27 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to the [Haskell Package Versioning Policy](https://pvp.haskell.org).
 
+### Changed
+
+- The public records now use short field names with `NoFieldSelectors` and
+  `OverloadedRecordDot`: `Color`/`FColor` expose `r`, `g`, `b`, `a`;
+  `Point`/`FPoint`/`Rect`/`FRect` expose `x`, `y` (plus `w`, `h` on the
+  rectangles); `Size` exposes `w`, `h`; `WindowConfig` exposes `title`,
+  `size`, `flags`, `position`; `AppMetadata` exposes `name`, `version`,
+  `identifier`. Read them as `colour.r`, `rect.w`, `config.size`. Construction
+  keeps record syntax (`FRect {x = 1, y = 2, w = 3, h = 4}`).
+- `Point`, `FPoint` and `Size` are now `Semigroup`s and `Monoid`s, so offsets
+  compose with `<>` and `mconcat`.
+- Geometry gained `point`, `size`, `area`, `rectPosition`, `rectSize`,
+  `rectCentre`, `moveRect`, `moveFRect`, `scaleRect`, `scaleFRect`,
+  `translate`, `toFPoint`, `fromFPoint`, and `Display`'s `displayId`.
+- Colours gained `withLuminance`, `darken`, `lighten` and `invert`.
+- The palette's red, green and blue entries are now `crimson`, `lime` and
+  `azure`; the short field names `r`, `g` and `b` ruled out the originals.
+- `Renderer`, `Texture` and `Window` expose their raw handles through
+  `rendererHandle`, `textureHandle` and `windowHandle` functions rather than
+  record selectors.
+
 ## [0.1.0.0] — 2026-11-29
 
 Initial release.

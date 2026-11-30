@@ -3,7 +3,7 @@
 -- A 'Window' owns an SDL window. 'withWindow' brackets its lifetime, and the
 -- record-based 'WindowConfig' keeps the many optional settings readable:
 --
--- > withWindow defaultWindowConfig {cfgTitle = "demo", cfgSize = Size 640 480} \win -> do
+-- > withWindow defaultWindowConfig {title = "demo", size = Size 640 480} \win -> do
 -- >   ...
 --
 -- SDL's window calls are main-thread only. This module turns their status
@@ -86,7 +86,11 @@ import SDL3.Sys.Video qualified as SDL
 type WindowHandle = Ptr SDL.SDL_Window
 
 -- | A window created by SDL.
-newtype Window = Window {windowHandle :: WindowHandle}
+newtype Window = Window WindowHandle
+
+-- | The raw SDL window pointer, for calls this library does not wrap.
+windowHandle :: Window -> WindowHandle
+windowHandle (Window ptr) = ptr
 
 instance Show Window where
   show (Window ptr) = "Window " <> show ptr
@@ -114,10 +118,10 @@ flagUtility = WindowFlag SDL.SDL_WINDOW_UTILITY
 
 -- | Everything needed to create a window.
 data WindowConfig = WindowConfig
-  { cfgTitle :: !Text
-  , cfgSize :: !Size
-  , cfgFlags :: !WindowFlag
-  , cfgPosition :: !(Maybe Point)
+  { title :: !Text
+  , size :: !Size
+  , flags :: !WindowFlag
+  , position :: !(Maybe Point)
   }
   deriving stock (Eq, Show)
 
@@ -125,10 +129,10 @@ data WindowConfig = WindowConfig
 defaultWindowConfig :: WindowConfig
 defaultWindowConfig =
   WindowConfig
-    { cfgTitle = "sdl3"
-    , cfgSize = Size 640 480
-    , cfgFlags = mempty
-    , cfgPosition = Nothing
+    { title = "sdl3"
+    , size = Size 640 480
+    , flags = mempty
+    , position = Nothing
     }
 
 -- | Create a window, run an action with it, and destroy it afterwards.
@@ -138,13 +142,13 @@ withWindow config = bracket (createWindow config) destroyWindow
 -- | Create a window from a 'WindowConfig'.
 createWindow :: WindowConfig -> IO Window
 createWindow config =
-  withText (cfgTitle config) \title -> do
+  withText config.title \title -> do
     ptr <-
       SDL.createWindowSafe
         (constPtr title)
-        (sizeWidth (cfgSize config))
-        (sizeHeight (cfgSize config))
-        (unwrapWindowFlag (cfgFlags config))
+        config.size.w
+        config.size.h
+        let WindowFlag f = config.flags in f
     Window <$> checkPtr "SDL_CreateWindow" ptr
 
 -- | Destroy a window.
@@ -246,9 +250,9 @@ windowFromId (WindowId ident) = do
 -- the config names one — move it.
 applyWindowConfig :: WindowConfig -> Window -> IO ()
 applyWindowConfig config win = do
-  resizeWindow win (cfgSize config)
-  setWindowTitle win (cfgTitle config)
-  case cfgPosition config of
+  resizeWindow win (config.size)
+  setWindowTitle win (config.title)
+  case config.position of
     Nothing -> pure ()
     Just pos -> moveWindow win pos
 

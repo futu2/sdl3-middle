@@ -21,10 +21,10 @@ clipSpeed = 300
 
 -- | Left edge, top edge, and the direction of travel on each axis.
 data Clip = Clip
-  { clipX :: !Float
-  , clipY :: !Float
-  , clipDX :: !Float
-  , clipDY :: !Float
+  { x :: !Float
+  , y :: !Float
+  , dx :: !Float
+  , dy :: !Float
   }
 
 example :: C.Example
@@ -32,14 +32,14 @@ example =
   C.mkExampleWith
     "examples/renderer/cliprect"
     (Size 640 480)
-    (\env -> (,) <$> checkerTexture (envRenderer env) 160 120 <*> pure (Clip 100 100 1 1, 0))
+    (\env -> (,) <$> checkerTexture (env.renderer) 160 120 <*> pure (Clip 100 100 1 1, 0))
     (\_ st _ -> pure st)
     \env (texture, (clip, lastMs)) -> do
       ms <- Time.ticksMS
       let elapsed = fromIntegral (ms - lastMs) / 1000 :: Float
           moved = step elapsed clip
-          r = envRenderer env
-      setClipRect r (Rect (round (clipX moved)) (round (clipY moved)) (round clipSize) (round clipSize))
+          r = env.renderer
+      setClipRect r (Rect (round (moved.x)) (round (moved.y)) (round clipSize) (round clipSize))
       setDrawColor r (rgb 33 33 33)
       clearWithCurrent r
       drawTexture r texture
@@ -49,15 +49,15 @@ example =
 step :: Float -> Clip -> Clip
 step elapsed clip =
   clip
-    { clipX = x'
-    , clipDX = dx'
-    , clipY = y'
-    , clipDY = dy'
+    { x = x'
+    , dx = dx'
+    , y = y'
+    , dy = dy'
     }
  where
   distance = elapsed * clipSpeed
-  (x', dx') = reflect (clipX clip + distance * clipDX clip) (-clipSize) windowWidth (clipDX clip)
-  (y', dy') = reflect (clipY clip + distance * clipDY clip) (-clipSize) windowHeight (clipDY clip)
+  (x', dx') = reflect (clip.x + distance * clip.dx) (-clipSize) windowWidth (clip.dx)
+  (y', dy') = reflect (clip.y + distance * clip.dy) (-clipSize) windowHeight (clip.dy)
 
 -- | Keep a coordinate inside @[lo, hi]@, flipping its velocity at the edges.
 reflect :: Float -> Float -> Float -> Float -> (Float, Float)

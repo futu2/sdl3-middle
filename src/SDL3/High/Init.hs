@@ -96,16 +96,16 @@ wasInit subsystems = (/= 0) <$> SDL.wasInitSafe (subsystemMask subsystems)
 
 -- | Application identity the OS shows (About box, audio mixer label, …).
 data AppMetadata = AppMetadata
-  { appName :: Text
-  , appVersion :: Text
-  , appIdentifier :: Text
+  { name :: Text
+  , version :: Text
+  , identifier :: Text
   }
   deriving stock (Eq, Show)
 
 -- | Register app metadata. Call before 'withSdl' to have an effect.
 setAppMetadata :: AppMetadata -> IO ()
 setAppMetadata meta =
-  withText3 (appName meta) (appVersion meta) (appIdentifier meta) \name version ident ->
+  withText3 meta.name meta.version meta.identifier \name version ident ->
     SDL.setAppMetadataSafe (constPtr name) (constPtr version) (constPtr ident)
       >>= check "SDL_SetAppMetadata"
 

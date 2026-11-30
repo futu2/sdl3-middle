@@ -19,14 +19,14 @@ example =
   C.mkExample
     "examples/renderer/scaling-textures"
     (Size 640 480)
-    (\env -> checkerTexture (envRenderer env) (round textureWidth) (round textureHeight))
+    (\env -> checkerTexture (env.renderer) (round textureWidth) (round textureHeight))
     (\_ _ _ -> pure ())
     \env texture -> do
       ms <- Time.ticksMS
       let scale = C.oscillatingScale ms
           w = textureWidth + textureWidth * scale
           h = textureHeight + textureHeight * scale
-          r = envRenderer env
+          r = env.renderer
       setDrawColor r (rgb 0 0 0)
       clearWithCurrent r
       drawTextureAt r texture (FRect ((640 - w) / 2) ((480 - h) / 2) w h)

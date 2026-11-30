@@ -35,11 +35,11 @@ example =
       ms <- Time.ticksMS
       let elapsed = fromIntegral (ms - lastMs) / 1000 :: Float
           moved = map (advance elapsed) drifters
-          r = envRenderer env
+          r = env.renderer
       setDrawColor r (rgb 0 0 0)
       clearWithCurrent r
       setDrawColor r (rgb 255 255 255)
-      drawPoints r [(fpointX p, fpointY p) | Drifter _ p <- moved]
+      drawPoints r [(pt.x, pt.y) | Drifter _ pt <- moved]
       pure (moved, ms)
 
 -- | The C original seeds positions and speeds with SDL_randf(); a deterministic
@@ -58,10 +58,10 @@ speedFor i =
 
 -- | Move a point, wrapping it to the opposite edge when it leaves.
 advance :: Float -> Drifter -> Drifter
-advance elapsed (Drifter speed (FPoint x y)) =
+advance elapsed (Drifter speed (FPoint px py)) =
   Drifter speed (FPoint x' y')
  where
   distance = elapsed * speed
   wrapped v limit = let v' = v + distance in if v' >= limit then v' - limit else v'
-  x' = wrapped x windowWidth
-  y' = wrapped y windowHeight
+  x' = wrapped px windowWidth
+  y' = wrapped py windowHeight

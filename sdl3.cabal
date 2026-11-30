@@ -40,6 +40,9 @@ library
       src
   default-extensions:
       BlockArguments
+      DuplicateRecordFields
+      NoFieldSelectors
+      OverloadedRecordDot
       DataKinds
       DeriveAnyClass
       DeriveGeneric
@@ -93,8 +96,11 @@ executable sdl3
   default-extensions:
       BlockArguments
       DerivingStrategies
+      DuplicateRecordFields
       LambdaCase
       NamedFieldPuns
+      NoFieldSelectors
+      OverloadedRecordDot
       OverloadedStrings
       RecordWildCards
   ghc-options: -Wall -threaded -rtsopts -with-rtsopts=-N
@@ -116,9 +122,12 @@ test-suite sdl3-test
       test
   default-extensions:
       BlockArguments
+      DuplicateRecordFields
       ImportQualifiedPost
       LambdaCase
       NamedFieldPuns
+      NoFieldSelectors
+      OverloadedRecordDot
       OverloadedStrings
       RecordWildCards
   ghc-options: -Wall -threaded -rtsopts -with-rtsopts=-N

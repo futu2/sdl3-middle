@@ -22,6 +22,6 @@ example =
       ms <- Time.ticksMS
       let seconds = fromIntegral ms / 1000 :: Double
           pick phase = realToFrac (0.5 + 0.5 * sin (seconds + phase)) :: Float
-          renderer = envRenderer env
+          renderer = env.renderer
       setDrawColorFloat renderer (pick 0) (pick (2 * pi / 3)) (pick (4 * pi / 3)) 1
       clearWithCurrent renderer

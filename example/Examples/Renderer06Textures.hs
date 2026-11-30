@@ -22,12 +22,12 @@ example =
   C.mkExample
     "examples/renderer/textures"
     (Size 640 480)
-    (\env -> checkerTexture (envRenderer env) textureWidth textureHeight)
+    (\env -> checkerTexture (env.renderer) textureWidth textureHeight)
     (\_ _ _ -> pure ())
     \env texture -> do
       ms <- Time.ticksMS
       let scale = C.oscillatingScale ms
-          r = envRenderer env
+          r = env.renderer
           w = fromIntegral textureWidth
           h = fromIntegral textureHeight
       setDrawColor r (rgb 0 0 0)

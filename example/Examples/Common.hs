@@ -7,7 +7,7 @@
 -- window, event and teardown plumbing.
 module Examples.Common
   ( Env (..)
-  , Example (..)
+  , Example (title, size, run)
   , mkExample
   , mkExampleWith
   , isQuitEvent
@@ -30,10 +30,10 @@ import SDL3.High.Time qualified as Time
 
 -- | What every example receives once its window and renderer exist.
 data Env = Env
-  { envWindow :: Window
-  , envRenderer :: Renderer
-  , envVersion :: Version
-  , envQuit :: IORef Bool
+  { window :: Window
+  , renderer :: Renderer
+  , version :: Version
+  , quit :: IORef Bool
   }
 
 -- | An example whose per-frame state is hidden behind a closure.
@@ -41,9 +41,9 @@ data Env = Env
 -- The C originals keep their state in file-scope statics. Hiding it behind a
 -- closure lets every example be stored in one list, whatever its state type.
 data Example = Example
-  { exampleTitle :: Text
-  , exampleSize :: Size
-  , exampleRun :: IO ()
+  { title :: Text
+  , size :: Size
+  , run :: IO ()
   }
 
 -- | Build an 'Example' from the callback protocol.
@@ -55,10 +55,10 @@ mkExample
   -> (Env -> state -> Event -> IO ())
   -> (Env -> state -> IO ())
   -> Example
-mkExample title size onInit onEvent onFrame =
+mkExample title logicalSize onInit onEvent onFrame =
   mkExampleWith
     title
-    size
+    logicalSize
     onInit
     (\env state event -> onEvent env state event >> pure state)
     (\env state -> onFrame env state >> pure state)
@@ -71,29 +71,29 @@ mkExampleWith
   -> (Env -> state -> Event -> IO state)
   -> (Env -> state -> IO state)
   -> Example
-mkExampleWith title size onInit onEvent onFrame =
+mkExampleWith title logicalSize onInit onEvent onFrame =
   Example
-    { exampleTitle = title
-    , exampleSize = size
-    , exampleRun = withSdl [Video, Events] do
+    { title = title
+    , size = logicalSize
+    , run = withSdl [Video, Events] do
         setAppMetadata
           AppMetadata
-            { appName = title
-            , appVersion = "1.0"
-            , appIdentifier = "com.example." <> title
+            { name = title
+            , version = "1.0"
+            , identifier = "com.example." <> title
             }
         withWindow
           defaultWindowConfig
-            { cfgTitle = title
-            , cfgSize = size
-            , cfgFlags = flagResizable
+            { title = title
+            , size = logicalSize
+            , flags = flagResizable
             }
           \window ->
             withRenderer window \renderer -> do
-              setLogicalSize renderer size
+              setLogicalSize renderer logicalSize
               quitRef <- newIORef False
               version <- getVersion
-              let env = Env {envWindow = window, envRenderer = renderer, envVersion = version, envQuit = quitRef}
+              let env = Env {window = window, renderer = renderer, version = version, quit = quitRef}
               initial <- onInit env
               stateRef <- newIORef initial
               loop env stateRef
@@ -105,21 +105,21 @@ mkExampleWith title size onInit onEvent onFrame =
     state <- readIORef stateRef
     state' <- foldEvents env onEvent state events
     writeIORef stateRef state'
-    stop <- readIORef (envQuit env)
+    stop <- readIORef (env.quit)
     if stop || any isQuitEvent events
       then pure ()
       else do
         next <- onFrame env state'
         writeIORef stateRef next
-        present (envRenderer env)
+        present (env.renderer)
         elapsed <- Time.nanosSince frameStart
         Time.limitFrameRate 60 elapsed
         loop env stateRef
 
   foldEvents _ _ st [] = pure st
-  foldEvents env onEvent st (event : rest) = do
-    st' <- onEvent env st event
-    foldEvents env onEvent st' rest
+  foldEvents env handle st (event : rest) = do
+    st' <- handle env st event
+    foldEvents env handle st' rest
 
 -- | Should the example stop? Both the window close button and @Esc@ count.
 isQuitEvent :: Event -> Bool

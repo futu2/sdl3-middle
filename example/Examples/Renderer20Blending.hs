@@ -20,10 +20,10 @@ rows, cols :: Int
 rows = 2
 cols = 3
 
-gridSize, panelSize, rectSize :: Float
+gridSize, panelSize, squareSize :: Float
 gridSize = (640 - 1) / 18
 panelSize = gridSize * 4
-rectSize = 50
+squareSize = 50
 
 rowOffset, colOffset :: Float
 rowOffset = (480 - fromIntegral rows * panelSize) / 4
@@ -31,8 +31,8 @@ colOffset = gridSize * fromIntegral cols
 
 redOffset, greenOffset, blueOffset :: Float
 redOffset = gridSize
-greenOffset = rectSize / 3 + gridSize
-blueOffset = rectSize * 2 / 3 + gridSize
+greenOffset = squareSize / 3 + gridSize
+blueOffset = squareSize * 2 / 3 + gridSize
 
 -- | The blend modes the panels cycle through, and their labels.
 blendModes :: [(BlendMode, String)]
@@ -46,10 +46,10 @@ blendModes =
   ]
 
 data State = State
-  { stateRed :: !Texture
-  , stateGreen :: !Texture
-  , stateBlue :: !Texture
-  , stateAlpha :: !Word8
+  { redTex :: !Texture
+  , greenTex :: !Texture
+  , blueTex :: !Texture
+  , alpha :: !Word8
   }
 
 example :: C.Example
@@ -58,14 +58,14 @@ example =
     "examples/renderer/blending"
     (Size 640 480)
     (\env -> do
-      r <- solidTexture (envRenderer env) 0xFF0000
-      g <- solidTexture (envRenderer env) 0x00FF00
-      b <- solidTexture (envRenderer env) 0x0000FF
+      r <- solidTexture (env.renderer) 0xFF0000
+      g <- solidTexture (env.renderer) 0x00FF00
+      b <- solidTexture (env.renderer) 0x0000FF
       pure (State r g b 255))
     (\_ st event -> press st event)
     \env st -> do
-      let r = envRenderer env
-          alpha = stateAlpha st
+      let r = env.renderer
+          alpha = st.alpha
       setDrawColor r (rgb 0 0 0)
       clearWithCurrent r
       -- Checkered backing for each panel, then its label.
@@ -75,9 +75,9 @@ example =
       drawDebugText r 232 450 "UP/DOWN: CHANGE ALPHA"
       drawDebugText r 280 460 (textOf ("ALPHA: " <> show alpha))
 
-      setTextureAlphaMod (stateRed st) (fromIntegral alpha / 255)
-      setTextureAlphaMod (stateGreen st) (fromIntegral alpha / 255)
-      setTextureAlphaMod (stateBlue st) (fromIntegral alpha / 255)
+      setTextureAlphaMod (st.redTex) (fromIntegral alpha / 255)
+      setTextureAlphaMod (st.greenTex) (fromIntegral alpha / 255)
+      setTextureAlphaMod (st.blueTex) (fromIntegral alpha / 255)
 
       mapM_ (drawPanel r st) (zip blendModes panels)
       pure st
@@ -90,14 +90,14 @@ example =
       | isKey k ScancodeDown -> pure (bump (-8) st)
     _ -> pure st
   bump delta st =
-    let current = fromIntegral (stateAlpha st) :: Int
+    let current = fromIntegral (st.alpha) :: Int
         next = max 0 (min 255 (current + delta))
-     in st {stateAlpha = fromIntegral next}
+     in State st.redTex st.greenTex st.blueTex (fromIntegral next)
 
 -- | A solid-colour texture the size of the rectangles.
 solidTexture :: Renderer -> Word32 -> IO Texture
 solidTexture renderer argb = do
-  let side = round rectSize
+  let side = round squareSize
   tex <- createTexture renderer rgba8888 TextureStatic (Size (fromIntegral side) (fromIntegral side))
   pixels <- mallocBytes (side * side * 4)
   mapM_ (\i -> pokeElemOff (pixels :: Ptr Word32) i (argb * 256 + 0xFF)) [0 .. side * side - 1 :: Int]
@@ -138,12 +138,12 @@ drawBackdrop r (FRect px py _ _) =
 -- | Draw the three translucent rectangles for one panel.
 drawPanel :: Renderer -> State -> ((BlendMode, String), FRect) -> IO ()
 drawPanel r st ((mode, _), FRect px py _ _) = do
-  setTextureBlendMode (stateRed st) mode
-  setTextureBlendMode (stateGreen st) mode
-  setTextureBlendMode (stateBlue st) mode
-  drawTextureAt r (stateRed st) (FRect (px + redOffset) (py + redOffset) rectSize rectSize)
-  drawTextureAt r (stateGreen st) (FRect (px + greenOffset) (py + greenOffset) rectSize rectSize)
-  drawTextureAt r (stateBlue st) (FRect (px + blueOffset) (py + blueOffset) rectSize rectSize)
+  setTextureBlendMode (st.redTex) mode
+  setTextureBlendMode (st.greenTex) mode
+  setTextureBlendMode (st.blueTex) mode
+  drawTextureAt r (st.redTex) (FRect (px + redOffset) (py + redOffset) squareSize squareSize)
+  drawTextureAt r (st.greenTex) (FRect (px + greenOffset) (py + greenOffset) squareSize squareSize)
+  drawTextureAt r (st.blueTex) (FRect (px + blueOffset) (py + blueOffset) squareSize squareSize)
 
 textOf :: String -> Data.Text.Text
 textOf = Data.Text.pack

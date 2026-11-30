@@ -14,10 +14,10 @@ example =
   C.mkExample
     "examples/renderer/viewport"
     (Size 640 480)
-    (\env -> checkerTexture (envRenderer env) 160 120)
+    (\env -> checkerTexture (env.renderer) 160 120)
     (\_ _ _ -> pure ())
     \env texture -> do
-      let r = envRenderer env
+      let r = env.renderer
       setDrawColor r (rgb 0 0 0)
       clearWithCurrent r
 

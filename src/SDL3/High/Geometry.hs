@@ -1,146 +1,220 @@
--- | Points and rectangles, in the two coordinate spaces SDL uses.
+-- | Points, sizes and rectangles, in the two coordinate spaces SDL uses.
 --
 -- SDL's 2D API works in integers ('Rect') for pixels and in floats ('FRect')
--- for the renderer's logical space. The types here are the library's own:
--- they carry ordinary fields, derive the instances users expect, and convert
--- to and from SDL's C structs at the boundary.
+-- for the renderer's logical space. The types here are the library's own, and
+-- they are shaped the way Haskell code expects:
+--
+-- * Construction uses record syntax, which reads as the geometry it describes:
+--
+--     @
+--     Rect {x = 10, y = 20, w = 30, h = 40}
+--     @
+--
+-- * Field access uses record dot syntax, so the short names do not collide
+--   between types:
+--
+--     @
+--     win.w > 0 && pos.x < bounds.x + bounds.w
+--     @
+--
+-- * Positions, sizes and offsets compose: 'Point', 'FPoint' and 'Size' are
+--   'Semigroup's, so 'mconcat' sums a list and @\<>\@ adds two.
+--
+-- * Conversions between the two spaces are named after the direction
+--   ('toFPoint', 'fromFPoint', …), and hide the rounding.
+--
+-- The C-shaped conversion functions at the bottom exist only for the FFI
+-- boundary; a program using this library never needs them.
 module SDL3.High.Geometry
   ( -- * Points
     Point (..)
   , FPoint (..)
   , origin
-  , fpoint
+  , point
 
     -- * Sizes
   , Size (..)
-  , translatePoint
+  , size
+  , area
 
     -- * Rectangles
   , Rect (..)
   , FRect (..)
   , rect
   , frect
-  , rectAt
-  , frectAt
+  , rectPosition
+  , frectPosition
+  , rectSize
+  , frectSize
+
+    -- * Queries
   , rectContains
   , pointInFRect
   , rectIntersection
   , rectUnion
   , rectIsEmpty
   , frectIsEmpty
+  , rectCentre
+  , frectCentre
+
+    -- * Moving and scaling
+  , moveRect
+  , moveFRect
+  , scaleRect
+  , scaleFRect
+  , translate
 
     -- * Conversions
+  , toFPoint
+  , fromFPoint
   , toFRect
   , fromFRect
+  , toRect
+  , fromRect
+
+    -- * Displays
+  , Display (..)
+  , displayId
+  , displayBounds
+  , displayUsableBounds
+  , primaryDisplay
+  , displays
+
+    -- * FFI boundary
   , toSDLPoint
   , fromSDLPoint
   , toSDLRect
   , fromSDLRect
   , toSDLFRect
   , fromSDLFRect
-
-    -- * Displays
-  , Display (..)
-  , displayBounds
-  , displayUsableBounds
-  , primaryDisplay
-  , displays
   ) where
 
 import Control.DeepSeq (NFData)
 import Data.Int (Int32)
-import GHC.Generics (Generic)
 import Foreign.Marshal.Alloc (alloca)
 import Foreign.Marshal.Array (peekArray)
+import Foreign.Ptr qualified
 import Foreign.Storable (peek)
+import GHC.Generics (Generic)
 
 import SDL3.High.Internal (check, fromCInt, throwSdl)
-import Foreign.Ptr qualified
 import SDL3.Sys.Rect qualified as SDL.Rect
 import SDL3.Sys.Video qualified as SDL.Video
 
--- | An integer point.
+-- | An integer point, in pixels.
 data Point = Point
-  { pointX :: !Int32
-  , pointY :: !Int32
+  { x :: !Int32
+  , y :: !Int32
   }
   deriving stock (Eq, Ord, Show, Read, Generic)
   deriving anyclass (NFData)
 
--- | A fractional point, used by the renderer's logical coordinate space.
+-- | A fractional point, in the renderer's logical coordinate space.
 data FPoint = FPoint
-  { fpointX :: !Float
-  , fpointY :: !Float
+  { x :: !Float
+  , y :: !Float
   }
   deriving stock (Eq, Ord, Show, Read, Generic)
   deriving anyclass (NFData)
 
--- | @(0, 0)@.
-origin :: Point
-origin = Point 0 0
-
--- | A fractional point.
-fpoint :: Float -> Float -> FPoint
-fpoint = FPoint
-
--- | A width and height.
+-- | A width and height, in pixels.
 data Size = Size
-  { sizeWidth :: !Int32
-  , sizeHeight :: !Int32
+  { w :: !Int32
+  , h :: !Int32
   }
   deriving stock (Eq, Ord, Show, Read, Generic)
   deriving anyclass (NFData)
-
--- | Move a point by a size.
-translatePoint :: Point -> Size -> Point
-translatePoint (Point x y) (Size w h) = Point (x + w) (y + h)
 
 -- | An integer rectangle, used for surface and texture regions.
 data Rect = Rect
-  { rectX :: !Int32
-  , rectY :: !Int32
-  , rectWidth :: !Int32
-  , rectHeight :: !Int32
+  { x :: !Int32
+  , y :: !Int32
+  , w :: !Int32
+  , h :: !Int32
   }
   deriving stock (Eq, Ord, Show, Read, Generic)
   deriving anyclass (NFData)
 
 -- | A fractional rectangle, used for renderer destination rectangles.
 data FRect = FRect
-  { frectX :: !Float
-  , frectY :: !Float
-  , frectWidth :: !Float
-  , frectHeight :: !Float
+  { x :: !Float
+  , y :: !Float
+  , w :: !Float
+  , h :: !Float
   }
   deriving stock (Eq, Ord, Show, Read, Generic)
   deriving anyclass (NFData)
 
--- | Build a rectangle from a corner and a size.
-rect :: Point -> Size -> Rect
-rect (Point x y) (Size w h) = Rect x y w h
+-- | Points compose by addition, so offsets can be accumulated with
+-- 'mconcat' or @\<>\@.
+instance Semigroup Point where
+  Point x1 y1 <> Point x2 y2 = Point (x1 + x2) (y1 + y2)
 
--- | Build a fractional rectangle from a corner and a size.
-frect :: FPoint -> Size -> FRect
-frect (FPoint x y) (Size w h) = FRect x y (fromIntegral w) (fromIntegral h)
+instance Monoid Point where
+  mempty = Point 0 0
 
--- | A rectangle anchored at a position.
-rectAt :: Point -> Size -> Rect
-rectAt = rect
+-- | Fractional points compose the same way.
+instance Semigroup FPoint where
+  FPoint x1 y1 <> FPoint x2 y2 = FPoint (x1 + x2) (y1 + y2)
 
--- | A fractional rectangle anchored at a position.
-frectAt :: FPoint -> Size -> FRect
-frectAt = frect
+instance Monoid FPoint where
+  mempty = FPoint 0 0
+
+-- | Sizes add componentwise.
+instance Semigroup Size where
+  Size w1 h1 <> Size w2 h2 = Size (w1 + w2) (h1 + h2)
+
+instance Monoid Size where
+  mempty = Size 0 0
+
+-- | @(0, 0)@.
+origin :: Point
+origin = Point 0 0
+
+-- | Build an integer point.
+point :: Int32 -> Int32 -> Point
+point = Point
+
+-- | Build a size.
+size :: Int32 -> Int32 -> Size
+size = Size
+
+-- | The number of pixels a size covers.
+area :: Size -> Int32
+area s = s.w * s.h
+
+-- | A rectangle at the origin with the given size.
+rect :: Size -> Rect
+rect s = Rect 0 0 s.w s.h
+
+-- | A fractional rectangle at the origin with the given size.
+frect :: Size -> FRect
+frect s = FRect 0 0 (fromIntegral s.w) (fromIntegral s.h)
+
+-- | The rectangle's top-left corner.
+rectPosition :: Rect -> Point
+rectPosition r = Point r.x r.y
+
+-- | The fractional rectangle's top-left corner.
+frectPosition :: FRect -> FPoint
+frectPosition r = FPoint r.x r.y
+
+-- | The rectangle's dimensions.
+rectSize :: Rect -> Size
+rectSize r = Size r.w r.h
+
+-- | The fractional rectangle's dimensions.
+frectSize :: FRect -> Size
+frectSize r = Size (round r.w) (round r.h)
 
 -- | Does the rectangle contain the point? The far edges are exclusive, which
 -- is how SDL's own hit-testing behaves.
 rectContains :: Rect -> Point -> Bool
-rectContains (Rect x y w h) (Point px py) =
-  px >= x && px < x + w && py >= y && py < y + h
+rectContains r p = p.x >= r.x && p.x < r.x + r.w && p.y >= r.y && p.y < r.y + r.h
 
 -- | Fractional version of 'rectContains'.
 pointInFRect :: FRect -> FPoint -> Bool
-pointInFRect (FRect x y w h) (FPoint px py) =
-  px >= x && px < x + w && py >= y && py < y + h
+pointInFRect r p = p.x >= r.x && p.x < r.x + r.w && p.y >= r.y && p.y < r.y + r.h
 
 -- | The overlap of two rectangles, or 'Nothing' when they are disjoint.
 rectIntersection :: Rect -> Rect -> Maybe Rect
@@ -148,71 +222,118 @@ rectIntersection a b
   | left < right && top < bottom = Just (Rect left top (right - left) (bottom - top))
   | otherwise = Nothing
  where
-  left = max (rectX a) (rectX b)
-  top = max (rectY a) (rectY b)
-  right = min (rectX a + rectWidth a) (rectX b + rectWidth b)
-  bottom = min (rectY a + rectHeight a) (rectY b + rectHeight b)
+  left = max a.x b.x
+  top = max a.y b.y
+  right = min (a.x + a.w) (b.x + b.w)
+  bottom = min (a.y + a.h) (b.y + b.h)
 
 -- | The smallest rectangle containing both arguments.
 rectUnion :: Rect -> Rect -> Rect
 rectUnion a b = Rect left top (right - left) (bottom - top)
  where
-  left = min (rectX a) (rectX b)
-  top = min (rectY a) (rectY b)
-  right = max (rectX a + rectWidth a) (rectX b + rectWidth b)
-  bottom = max (rectY a + rectHeight a) (rectY b + rectHeight b)
+  left = min a.x b.x
+  top = min a.y b.y
+  right = max (a.x + a.w) (b.x + b.w)
+  bottom = max (a.y + a.h) (b.y + b.h)
 
 -- | A rectangle with no area.
 rectIsEmpty :: Rect -> Bool
-rectIsEmpty r = rectWidth r <= 0 || rectHeight r <= 0
+rectIsEmpty r = r.w <= 0 || r.h <= 0
 
 -- | A fractional rectangle with no area.
 frectIsEmpty :: FRect -> Bool
-frectIsEmpty r = frectWidth r <= 0 || frectHeight r <= 0
+frectIsEmpty r = r.w <= 0 || r.h <= 0
 
--- | Widen an integer rectangle to a fractional one.
+-- | The rectangle's centre point.
+rectCentre :: Rect -> Point
+rectCentre r = Point (r.x + r.w `div` 2) (r.y + r.h `div` 2)
+
+-- | The fractional rectangle's centre point.
+frectCentre :: FRect -> FPoint
+frectCentre r = FPoint (r.x + r.w / 2) (r.y + r.h / 2)
+
+-- | Move a rectangle so its top-left corner sits at the given point.
+moveRect :: Point -> Rect -> Rect
+moveRect p r = Rect p.x p.y r.w r.h
+
+-- | Move a fractional rectangle so its top-left corner sits at the given point.
+moveFRect :: FPoint -> FRect -> FRect
+moveFRect p r = FRect p.x p.y r.w r.h
+
+-- | Scale a rectangle about its origin.
+scaleRect :: Int32 -> Rect -> Rect
+scaleRect factor r = Rect (r.x * factor) (r.y * factor) (r.w * factor) (r.h * factor)
+
+-- | Scale a fractional rectangle about its origin.
+scaleFRect :: Float -> FRect -> FRect
+scaleFRect factor r = FRect (r.x * factor) (r.y * factor) (r.w * factor) (r.h * factor)
+
+-- | Offset a point by a size.
+translate :: Point -> Size -> Point
+translate p s = Point (p.x + s.w) (p.y + s.h)
+
+-- | Widen an integer point.
+toFPoint :: Point -> FPoint
+toFPoint p = FPoint (fromIntegral p.x) (fromIntegral p.y)
+
+-- | Narrow a fractional point, rounding to the nearest pixel.
+fromFPoint :: FPoint -> Point
+fromFPoint p = Point (round p.x) (round p.y)
+
+-- | Widen an integer rectangle.
 toFRect :: Rect -> FRect
-toFRect (Rect x y w h) = FRect (widen x) (widen y) (widen w) (widen h)
+toFRect r = FRect (f r.x) (f r.y) (f r.w) (f r.h)
  where
-  widen = fromIntegral
+  f = fromIntegral
 
--- | Narrow a fractional rectangle, truncating toward zero.
+-- | Narrow a fractional rectangle, rounding to the nearest pixel.
 fromFRect :: FRect -> Rect
-fromFRect (FRect x y w h) = Rect (narrow x) (narrow y) (narrow w) (narrow h)
- where
-  narrow = truncate
+fromFRect r = Rect (round r.x) (round r.y) (round r.w) (round r.h)
+
+-- | Nothing is narrower than 'Rect'; this is the identity, kept for symmetry.
+toRect :: Rect -> Rect
+toRect = id
+
+-- | Nothing is narrower than 'Rect'; this is the identity, kept for symmetry.
+fromRect :: Rect -> Rect
+fromRect = id
+
+-- * FFI boundary
 
 -- | Convert to SDL's C point struct.
 toSDLPoint :: Point -> SDL.Rect.SDL_Point
-toSDLPoint (Point x y) = SDL.Rect.SDL_Point (fromIntegral x) (fromIntegral y)
+toSDLPoint p = SDL.Rect.SDL_Point (fromIntegral p.x) (fromIntegral p.y)
 
 -- | Convert from SDL's C point struct.
 fromSDLPoint :: SDL.Rect.SDL_Point -> Point
-fromSDLPoint (SDL.Rect.SDL_Point x y) = Point (fromIntegral x) (fromIntegral y)
+fromSDLPoint (SDL.Rect.SDL_Point px py) = Point (fromIntegral px) (fromIntegral py)
 
 -- | Convert to SDL's C rectangle struct.
 toSDLRect :: Rect -> SDL.Rect.SDL_Rect
-toSDLRect (Rect x y w h) =
-  SDL.Rect.SDL_Rect (fromIntegral x) (fromIntegral y) (fromIntegral w) (fromIntegral h)
+toSDLRect r =
+  SDL.Rect.SDL_Rect (fromIntegral r.x) (fromIntegral r.y) (fromIntegral r.w) (fromIntegral r.h)
 
 -- | Convert from SDL's C rectangle struct.
 fromSDLRect :: SDL.Rect.SDL_Rect -> Rect
-fromSDLRect (SDL.Rect.SDL_Rect x y w h) =
-  Rect (fromIntegral x) (fromIntegral y) (fromIntegral w) (fromIntegral h)
+fromSDLRect (SDL.Rect.SDL_Rect px py pw ph) = Rect (fromIntegral px) (fromIntegral py) (fromIntegral pw) (fromIntegral ph)
 
 -- | Convert to SDL's C float rectangle struct.
 toSDLFRect :: FRect -> SDL.Rect.SDL_FRect
-toSDLFRect (FRect x y w h) =
-  SDL.Rect.SDL_FRect (realToFrac x) (realToFrac y) (realToFrac w) (realToFrac h)
+toSDLFRect r = SDL.Rect.SDL_FRect (realToFrac r.x) (realToFrac r.y) (realToFrac r.w) (realToFrac r.h)
 
 -- | Convert from SDL's C float rectangle struct.
 fromSDLFRect :: SDL.Rect.SDL_FRect -> FRect
-fromSDLFRect (SDL.Rect.SDL_FRect x y w h) =
-  FRect (realToFrac x) (realToFrac y) (realToFrac w) (realToFrac h)
+fromSDLFRect (SDL.Rect.SDL_FRect px py pw ph) = FRect (realToFrac px) (realToFrac py) (realToFrac pw) (realToFrac ph)
+
+-- * Displays
 
 -- | A connected display.
-newtype Display = Display {displayId :: SDL.Video.SDL_DisplayID}
+newtype Display = Display {displayIdRaw :: SDL.Video.SDL_DisplayID}
   deriving stock (Eq, Ord, Show)
+
+-- | SDL's identifier for the display, as carried by events.
+displayId :: Display -> SDL.Video.SDL_DisplayID
+displayId (Display ident) = ident
 
 -- | Every connected display, in SDL's order.
 displays :: IO [Display]

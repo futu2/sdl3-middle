@@ -19,13 +19,13 @@ example =
   C.mkExample
     "examples/renderer/color-mods"
     (Size 640 480)
-    (\env -> checkerTexture (envRenderer env) (round textureWidth) (round textureHeight))
+    (\env -> checkerTexture (env.renderer) (round textureWidth) (round textureHeight))
     (\_ _ _ -> pure ())
     \env texture -> do
       ms <- Time.ticksMS
       let seconds = fromIntegral ms / 1000 :: Double
           wave phase = realToFrac (0.5 + 0.5 * sin (seconds + phase)) :: Float
-          r = envRenderer env
+          r = env.renderer
       setDrawColor r (rgb 0 0 0)
       clearWithCurrent r
 

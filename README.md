@@ -27,26 +27,31 @@ shape:
 
 ```haskell
 {-# LANGUAGE BlockArguments #-}
+{-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
 
 import SDL3.High
-import Prelude hiding (init, quit)
+import SDL3.High.Time qualified as Time
 
 main :: IO ()
 main = withSdl [Video, Events] do
-  withWindow defaultWindowConfig {cfgTitle = "hello", cfgSize = Size 640 480} \window ->
-    withRenderer window \renderer -> do
-      frameLoop renderer
+  withWindow defaultWindowConfig {title = "hello", size = Size 640 480} \win ->
+    withRenderer win \renderer -> frameLoop renderer
  where
   frameLoop renderer = do
+    frameStart <- Time.now
     events <- pollEvents
     if any isQuit events
       then pure ()
       else do
+        let Size w h = Size 640 480
+            box = FRect (w / 2 - 32) (h / 2 - 32) 64 64
         clear renderer (rgb 18 22 34)
         setDrawColor renderer (rgb 240 180 60)
-        fillRect renderer (frectAt (fpoint 32 32) (Size 64 64))
+        fillRect renderer box
         present renderer
+        elapsed <- Time.nanosSince frameStart
+        Time.limitFrameRate 60 elapsed
         frameLoop renderer
 
   isQuit Quit = True
@@ -57,6 +62,9 @@ main = withSdl [Video, Events] do
 `withSdl` initialises the requested subsystems and always calls `SDL_Quit`, even
 when the body throws. `withWindow` and `withRenderer` do the same for their
 resources.
+
+Note the record syntax: `title` and `size` need no type prefix on the
+construction side, because the config's type is known from `withWindow`.
 
 ## Modules
 
@@ -106,6 +114,80 @@ withRenderer window \renderer -> do
 
 `readPixel` reads the current target back — useful for screenshots and tests,
 though it synchronises with the GPU, so keep it out of the frame loop.
+
+## Idiomatic API design
+
+This library sits above `sdl3-bindgen-sys`, which is a faithful transcription of
+C. Everything here is shaped so that Haskell code reads like Haskell rather
+than like translated C:
+
+**Records use short field names and record-dot syntax.** SDL's C structs have
+`x`, `y`, `w`, `h` and `r`, `g`, `b`, `a`, but a Haskell record cannot reuse
+those names across types unless selectors are disabled. They are, so the names
+stay short and access is unambiguous through the type:
+
+```haskell
+import SDL3.High
+
+main = withSdl [Video] do
+  win <- createWindow defaultWindowConfig {title = "hi", size = Size 640 480}
+  Size w h <- getWindowSize win
+  let centre = Point (w `div` 2) (h `div` 2)
+```
+
+`win.size`, `colour.r`, `rect.w` all work, and `Size`/`Point`/`Rect` never leak
+a `_size`/`_rect` prefix into call sites.
+
+**Geometry composes.** `Point`, `FPoint` and `Size` are `Semigroup`s, so
+offsets accumulate with `<>` or `mconcat`, and moving a rectangle is a
+function rather than a mutation:
+
+```haskell
+moveRect (Point 10 20) r
+translate pos (Size 4 8)
+rectCentre bounds
+```
+
+**Two coordinate spaces, named by direction.** SDL mixes integer pixels and
+float logical coordinates. The conversions say which way they go:
+
+```haskell
+toFPoint, fromFPoint      -- pixels <-> logical
+toFRect, fromFRect
+```
+
+**Colours carry their own maths.** No callers need to compute channel
+arithmetic by hand:
+
+```haskell
+blend 0.5 crimson azure
+lighten 0.2 (rgb 40 60 100)
+invert black
+luminance colour
+```
+
+**Errors are exceptions with SDL's message attached.** SDL returns `false` and
+sets a thread-local string; here that becomes a typed exception:
+
+```haskell
+Control.Exception.try (createWindow cfg) :: IO (Either SdlException Window)
+sdlExceptionMessage exception
+```
+
+**Resources are bracketed.** `withSdl`, `withWindow`, `withRenderer` and
+`withSurface` release their resources even when the body throws, so a program
+cannot leak a window by forgetting a destroy call.
+
+**Timing is a first-class module.** Frame loops need elapsed time and a cap;
+`SDL3.High.Time` supplies both, so examples do not hand-roll clocks:
+
+```haskell
+start <- now
+-- ... draw ...
+elapsed <- nanosSince start
+limitFrameRate 60 elapsed
+```
+
 
 ## Ported SDL3 examples
 

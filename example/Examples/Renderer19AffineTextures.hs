@@ -22,12 +22,12 @@ example =
   C.mkExample
     "examples/renderer/affine-textures"
     (Size 640 480)
-    (\env -> checkerTexture (envRenderer env) 128 128)
+    (\env -> checkerTexture (env.renderer) 128 128)
     (\_ _ _ -> pure ())
     \env texture -> do
       ms <- Time.ticksMS
       let radians = fromIntegral (ms `mod` 2000) / 2000 * 2 * pi :: Float
-          r = envRenderer env
+          r = env.renderer
           mat = rotationMatrix radians
           projected = project mat
       setDrawColor r (rgb 0x42 0x87 0xf5)

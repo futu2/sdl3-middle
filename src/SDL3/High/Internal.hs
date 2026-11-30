@@ -7,6 +7,7 @@
 module SDL3.High.Internal
   ( -- * Errors
     SdlException (..)
+  , sdlExceptionMessage
   , getErrorText
   , throwSdl
   , failWith
@@ -55,8 +56,12 @@ import Foreign.Storable (peek)
 import SDL3.Sys.Error qualified as SDL
 
 -- | An error reported by SDL, carrying the message SDL attached to it.
-newtype SdlException = SdlException {sdlExceptionMessage :: Text}
+newtype SdlException = SdlException {exceptionMessage :: Text}
   deriving stock (Show)
+
+-- | SDL's message for the failure, with any context this library added.
+sdlExceptionMessage :: SdlException -> Text
+sdlExceptionMessage (SdlException message) = message
 
 instance Exception SdlException
 

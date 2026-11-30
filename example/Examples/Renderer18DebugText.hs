@@ -19,7 +19,7 @@ example =
     (\_ -> pure ())
     (\_ _ _ -> pure ())
     \env () -> do
-      let r = envRenderer env
+      let r = env.renderer
       setDrawColor r (rgb 0 0 0)
       clearWithCurrent r
 

@@ -16,21 +16,21 @@ example =
   C.mkExample
     "examples/renderer/geometry"
     (Size 640 480)
-    (\env -> checkerTexture (envRenderer env) 160 120)
+    (\env -> checkerTexture (env.renderer) 160 120)
     (\_ _ _ -> pure ())
     \env texture -> do
       ms <- Time.ticksMS
       let scale = C.oscillatingScale ms
-          size = 200 + 200 * scale
-          r = envRenderer env
+          extent = 200 + 200 * scale
+          r = env.renderer
       setDrawColor r (rgb 0 0 0)
       clearWithCurrent r
 
       -- A triangle whose corners are red, green and blue.
       drawGeometry r Nothing
-        [ Vertex (FPoint 320 ((480 - size) / 2)) (rgbF 255 0 0) uvOrigin
-        , Vertex (FPoint ((640 + size) / 2) ((480 + size) / 2)) (rgbF 0 255 0) uvOrigin
-        , Vertex (FPoint ((640 - size) / 2) ((480 + size) / 2)) (rgbF 0 0 255) uvOrigin
+        [ Vertex (FPoint 320 ((480 - extent) / 2)) (rgbF 255 0 0) uvOrigin
+        , Vertex (FPoint ((640 + extent) / 2) ((480 + extent) / 2)) (rgbF 0 255 0) uvOrigin
+        , Vertex (FPoint ((640 - extent) / 2) ((480 + extent) / 2)) (rgbF 0 0 255) uvOrigin
         ]
 
       -- The top-left half of the texture.

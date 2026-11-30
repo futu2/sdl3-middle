@@ -29,12 +29,12 @@ listExamples = do
   Text.putStrLn "Ported SDL3 examples:"
   mapM_ display examples
  where
-  display (name, e) = Text.putStrLn ("  " <> name <> "  —  " <> exampleTitle e)
+  display (name, ex) = Text.putStrLn ("  " <> name <> "  —  " <> ex.title)
 
 runExample :: Text -> IO ()
 runExample name =
   case findExample name of
-    Just e -> exampleRun e
+    Just ex -> ex.run
     Nothing -> do
       Text.putStrLn ("No such example: " <> name)
       listExamples

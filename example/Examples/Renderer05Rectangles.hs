@@ -24,7 +24,7 @@ example =
     \env () -> do
       ms <- Time.ticksMS
       let scale = C.oscillatingScale ms
-          r = envRenderer env
+          r = env.renderer
       setDrawColor r (rgb 0 0 0)
       clearWithCurrent r
 
@@ -35,8 +35,8 @@ example =
       -- Three centred outlines drawn in one call.
       setDrawColor r (rgb 0 255 0)
       drawRects r
-        [ let size = fromIntegral (i + 1) * 50
-              side = size + size * scale
+        [ let base = fromIntegral (i + 1) * 50
+              side = base + base * scale
           in FRect ((640 - side) / 2) ((480 - side) / 2) side side
         | i <- [0 .. 2 :: Int]
         ]

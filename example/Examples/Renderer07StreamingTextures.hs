@@ -28,7 +28,7 @@ example =
     "examples/renderer/streaming-textures"
     (Size 640 480)
     (\env -> do
-      tex <- createTexture (envRenderer env) rgba8888 TextureStreaming (Size (fromIntegral textureSize) (fromIntegral textureSize))
+      tex <- createTexture (env.renderer) rgba8888 TextureStreaming (Size (fromIntegral textureSize) (fromIntegral textureSize))
       pixels <- mallocBytes (textureSize * textureSize * 4)
       pure (tex, pixels))
     (\_ _ _ -> pure ())
@@ -37,7 +37,7 @@ example =
       let scale = C.oscillatingScale ms
           stripHeight = textureSize `div` 10
           stripTop = round (fromIntegral (textureSize - stripHeight) * ((scale + 1) / 2))
-          r = envRenderer env
+          r = env.renderer
       fillStripe pixels stripTop stripHeight
       updateTexture texture (Rect 0 0 (fromIntegral textureSize) (fromIntegral textureSize)) pixels (textureSize * 4)
 

@@ -132,7 +132,11 @@ import SDL3.Sys.Surface qualified as SDL.Surface
 type RendererHandle = Ptr SDL.SDL_Renderer
 
 -- | A 2D rendering context.
-newtype Renderer = Renderer {rendererHandle :: RendererHandle}
+newtype Renderer = Renderer RendererHandle
+
+-- | The raw SDL renderer pointer, for calls this library does not wrap.
+rendererHandle :: Renderer -> RendererHandle
+rendererHandle (Renderer ptr) = ptr
 
 instance Show Renderer where
   show (Renderer ptr) = "Renderer " <> show ptr
@@ -278,7 +282,11 @@ getClipRect (Renderer ptr) = do
 type TextureHandle = Ptr SDL.SDL_Texture
 
 -- | Pixel data uploaded to the renderer's backend.
-newtype Texture = Texture {textureHandle :: TextureHandle}
+newtype Texture = Texture TextureHandle
+
+-- | The raw SDL texture pointer, for calls this library does not wrap.
+textureHandle :: Texture -> TextureHandle
+textureHandle (Texture ptr) = ptr
 
 instance Show Texture where
   show (Texture ptr) = "Texture " <> show ptr
@@ -417,9 +425,9 @@ drawTextureAffine (Renderer rptr) (Texture tptr) src p0 p1 p2 =
 
 -- | A vertex for 'drawGeometry': position, colour and texture coordinate.
 data Vertex = Vertex
-  { vertexPosition :: !FPoint
-  , vertexColor :: !FColor
-  , vertexUV :: !FPoint
+  { pos :: !FPoint
+  , color :: !FColor
+  , uv :: !FPoint
   }
   deriving stock (Eq, Show)
 
@@ -442,9 +450,9 @@ drawGeometry (Renderer rptr) maybeTex vertices =
 toSDLVertex :: Vertex -> SDL.SDL_Vertex
 toSDLVertex v =
   SDL.SDL_Vertex
-    { SDL.position = toSDLFRectPoint (vertexPosition v)
-    , SDL.color = toSDLFColor (vertexColor v)
-    , SDL.tex_coord = toSDLFRectPoint (vertexUV v)
+    { SDL.position = toSDLFRectPoint v.pos
+    , SDL.color = toSDLFColor v.color
+    , SDL.tex_coord = toSDLFRectPoint v.uv
     }
 
 toSDLFRectPoint :: FPoint -> SDL.Rect.SDL_FPoint
