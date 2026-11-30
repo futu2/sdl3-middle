@@ -53,8 +53,9 @@ example =
 runUniformTest :: IO Text
 runUniformTest = do
   device <- Gpu.openDevice
-  vs <- Gpu.createShader device Gpu.VertexStage Shaders.uniformVertexSpirV 0 1
-  fs <- Gpu.createShader device Gpu.FragmentStage Shaders.triangleFragmentSpirV 0 0
+  vs <- Gpu.createShader device Gpu.VertexStage Shaders.uniformVertexSpirV
+        Gpu.noBindings {Gpu.uniformBuffers = 1}
+  fs <- Gpu.createShader device Gpu.FragmentStage Shaders.triangleFragmentSpirV Gpu.noBindings
   target <- Gpu.createRenderTexture device targetSize targetSize Gpu.RGBA8
   let vertices = Lazy.toStrict . Builder.toLazyByteString $
         mconcat

@@ -95,8 +95,8 @@ example =
 buildScene :: IORef (Maybe Gpu.GraphicsPipeline) -> IO (Gpu.Device, Gpu.Shader, Gpu.Shader, Gpu.Buffer, Gpu.GpuTexture)
 buildScene _ = do
   device <- Gpu.openDevice
-  vs <- Gpu.createShader device Gpu.VertexStage Shaders.triangleVertexSpirV 0 0
-  fs <- Gpu.createShader device Gpu.FragmentStage Shaders.triangleFragmentSpirV 0 0
+  vs <- Gpu.createShader device Gpu.VertexStage Shaders.triangleVertexSpirV Gpu.noBindings
+  fs <- Gpu.createShader device Gpu.FragmentStage Shaders.triangleFragmentSpirV Gpu.noBindings
   vertices <- Gpu.createBuffer device Gpu.VertexBuffer (ByteString.length triangleVertices) triangleVertices
   target <- Gpu.createRenderTexture device width height Gpu.RGBA8
   pure (device, vs, fs, vertices, target)

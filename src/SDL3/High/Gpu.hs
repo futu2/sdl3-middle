@@ -54,6 +54,8 @@ module SDL3.High.Gpu
   , Shader
   , ShaderStage (..)
   , createShader
+  , ShaderBindings (..)
+  , noBindings
   , GraphicsPipeline
   , PipelineSpec (..)
   , createGraphicsPipeline
@@ -78,10 +80,17 @@ module SDL3.High.Gpu
   , pushVertexUniforms
   , pushFragmentUniforms
   , pushComputeUniforms
+  , bindVertexStorageBuffers
+  , drawPrimitivesInstances
+  , BufferFlags
+  , storageReadFlags
+  , createBufferWith
   , Mat4
   , mat4Bytes
   , identity4
   , perspective4
+  , lookAt4
+  , mulMat4
   , GpuTexture
   , gpuTextureHandle
   , createRenderTexture
@@ -378,8 +387,31 @@ stageValue stage = case stage of
 -- @entrypoint@ is the name of the GLSL function to run, usually @"main"@. The
 -- byte string is copied into a C buffer for the duration of the call; SDL keeps
 -- its own compiled copy afterwards.
-createShader :: Device -> ShaderStage -> ByteString -> Int -> Int -> IO Shader
-createShader (Device device) stage code samplers uniforms =
+-- | How many of each resource a shader declares, in SDL's binding order.
+--
+-- These counts are not optional bookkeeping: SDL allocates exactly this many
+-- descriptors. Leaving a storage buffer undeclared while the shader reads one
+-- makes every draw that uses the shader come out empty, with no error.
+data ShaderBindings = ShaderBindings
+  { samplers :: !Int
+  , storageTextures :: !Int
+  , storageBuffers :: !Int
+  , uniformBuffers :: !Int
+  }
+  deriving stock (Eq, Show)
+
+-- | A shader with no resources bound.
+noBindings :: ShaderBindings
+noBindings = ShaderBindings 0 0 0 0
+
+-- | Compile a SPIR-V module into a shader, declaring its resource counts.
+--
+-- The GLSL must follow SDL's set convention for SPIR-V: set 0 holds samplers,
+-- storage textures and storage buffers in that order; set 1 holds uniforms.
+-- A vertex shader that reads a storage buffer therefore needs
+-- @storageBuffers = 1@ here as well as a binding at draw time.
+createShader :: Device -> ShaderStage -> ByteString -> ShaderBindings -> IO Shader
+createShader (Device device) stage code bindings =
   withText "main" \entrypoint ->
     unsafeUseAsCStringLen code \(codePtr, codeLen) ->
       alloca \infoPtr -> do
@@ -390,10 +422,10 @@ createShader (Device device) stage code samplers uniforms =
             , SDL.entrypoint = constPtr entrypoint
             , SDL.format = SDL.SDL_GPU_SHADERFORMAT_SPIRV
             , SDL.stage = stageValue stage
-            , SDL.num_samplers = fromIntegral samplers
-            , SDL.num_storage_textures = 0
-            , SDL.num_storage_buffers = 0
-            , SDL.num_uniform_buffers = fromIntegral uniforms
+            , SDL.num_samplers = fromIntegral bindings.samplers
+            , SDL.num_storage_textures = fromIntegral bindings.storageTextures
+            , SDL.num_storage_buffers = fromIntegral bindings.storageBuffers
+            , SDL.num_uniform_buffers = fromIntegral bindings.uniformBuffers
             , SDL.props = 0
             }
         Shader <$> (SDL.createGPUShaderSafe device (constPtr infoPtr) >>= checkPtr "SDL_CreateGPUShader")
@@ -1111,3 +1143,80 @@ perspective4 fovyRadians aspect near far =
         , 0, 0, (far + near) / range, -1
         , 0, 0, (2 * far * near) / range, 0
         ]
+
+-- | Bind a storage buffer to the vertex shader's read-only slots.
+--
+-- This is how a vertex shader reads per-instance data: one buffer holds every
+-- asteroid's position, and the shader indexes it by @gl_InstanceIndex@. SDL
+-- calls this a "vertex storage buffer" to distinguish it from the general
+-- compute storage buffers.
+bindVertexStorageBuffers :: RenderPass -> Int -> [Buffer] -> IO ()
+bindVertexStorageBuffers (RenderPass pass) firstSlot buffers =
+  allocaArray (max 1 (length buffers)) \arrayPtr -> do
+    mapM_ (\(i, Buffer ptr) -> pokeElemOff arrayPtr i ptr) (zip [0 :: Int ..] buffers)
+    SDL.bindGPUVertexStorageBuffersSafe
+      pass
+      (fromIntegral firstSlot)
+      (constPtr arrayPtr)
+      (fromIntegral (length buffers))
+
+-- | Draw the same geometry several times with a per-instance index.
+--
+-- The shader reads @gl_InstanceIndex@ to find which copy it is drawing, which
+-- is how one asteroid mesh becomes a field of asteroids.
+drawPrimitivesInstances :: RenderPass -> Int -> Int -> IO ()
+drawPrimitivesInstances (RenderPass pass) vertexCount instanceCount =
+  SDL.drawGPUPrimitivesSafe pass (fromIntegral vertexCount) (fromIntegral instanceCount) 0 0
+
+-- | Texture usage flags, for a texture that a compute shader may not write.
+newtype BufferFlags = BufferFlags SDL.SDL_GPUBufferUsageFlags
+
+-- | A buffer readable by compute and graphics stages.
+storageReadFlags :: BufferFlags
+storageReadFlags =
+  BufferFlags
+    ( SDL.SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ
+        .|. SDL.SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ
+        .|. SDL.SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_WRITE
+    )
+
+-- | Create a buffer with explicit usage flags.
+createBufferWith :: Device -> BufferFlags -> Int -> ByteString -> IO Buffer
+createBufferWith (Device device) (BufferFlags flags) size contents =
+  createBufferWithUsage (Device device) flags size contents
+
+-- | A view matrix looking from @eye@ at @target@, with @up@ as the up hint.
+--
+-- Column-major, to match 'Mat4'. Building a camera means composing this with a
+-- projection: @lookAt eye target up `mulMat4` perspective4 ...@.
+lookAt4 :: (Float, Float, Float) -> (Float, Float, Float) -> (Float, Float, Float) -> Mat4
+lookAt4 eye@(ex, ey, ez) (tx, ty, tz) (ux, uy, uz) =
+  Mat4
+    [ sx, sy, sz, 0
+    , ux', uy', uz', 0
+    , -fx, -fy, -fz, 0
+    , dot s eye, dot u' eye, -dot f eye, 1
+    ]
+ where
+  -- Forward, pointing from the eye at the target.
+  f@(fx, fy, fz) = normalize (tx - ex, ty - ey, tz - ez)
+  -- Side: forward crossed with up.
+  s@(sx, sy, sz) = normalize (cross f (ux, uy, uz))
+  -- True up: side crossed with forward.
+  u'@(ux', uy', uz') = cross s f
+  dot (a, b, c) (d, e, g) = a * d + b * e + c * g
+  cross (a, b, c) (d, e, g) = (b * g - c * e, c * d - a * g, a * e - b * d)
+  normalize (a, b, c) =
+    let len = sqrt (a * a + b * b + c * c)
+     in if len == 0 then (0, 0, 0) else (a / len, b / len, c / len)
+
+-- | Multiply two matrices, @a `mulMat4` b@, applying @a@ after @b@.
+mulMat4 :: Mat4 -> Mat4 -> Mat4
+mulMat4 (Mat4 a) (Mat4 b) = Mat4 (zipWith combine [0 .. 15] (cycle [0 .. 15]))
+ where
+  -- Column-major: entry (row, col) is index row + 4*col.
+  at xs row col = xs !! (row + 4 * col)
+  combine i _ =
+    let col = i `div` 4
+        row = i `mod` 4
+     in sum [at a row k * at b k col | k <- [0 .. 3]]

@@ -83,8 +83,9 @@ example =
 build :: IORef (Maybe Gpu.GraphicsPipeline) -> IO (Gpu.Device, Resources)
 build _ = do
   device <- Gpu.openDevice
-  vs <- Gpu.createShader device Gpu.VertexStage Shaders.texturedVertexSpirV 0 0
-  fs <- Gpu.createShader device Gpu.FragmentStage Shaders.texturedFragmentSpirV 1 0
+  vs <- Gpu.createShader device Gpu.VertexStage Shaders.texturedVertexSpirV Gpu.noBindings
+  fs <- Gpu.createShader device Gpu.FragmentStage Shaders.texturedFragmentSpirV
+        Gpu.noBindings {Gpu.samplers = 1}
   target <- Gpu.createRenderTexture device targetSize targetSize Gpu.RGBA8
   sampled <- Gpu.createRenderTexture device imageSize imageSize Gpu.RGBA8
   sampler <- Gpu.createSampler device Gpu.Nearest Gpu.ClampToEdge
