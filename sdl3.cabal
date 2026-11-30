@@ -26,6 +26,7 @@ library
       SDL3.High
       SDL3.High.App
       SDL3.High.Audio
+      SDL3.High.Camera
       SDL3.High.Clipboard
       SDL3.High.Color
       SDL3.High.Dialog

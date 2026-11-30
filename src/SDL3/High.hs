@@ -10,6 +10,7 @@
 module SDL3.High
   ( module SDL3.High.App
   , module SDL3.High.Audio
+  , module SDL3.High.Camera
   , module SDL3.High.Clipboard
   , module SDL3.High.Color
   , module SDL3.High.Dialog
@@ -34,6 +35,7 @@ module SDL3.High
 
 import SDL3.High.App
 import SDL3.High.Audio
+import SDL3.High.Camera
 import SDL3.High.Clipboard
 import SDL3.High.Color
 import SDL3.High.Dialog

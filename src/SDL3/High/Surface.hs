@@ -32,6 +32,7 @@ module SDL3.High.Surface
   , surfaceSize
   , surfaceFormat
   , surfacePitch
+  , surfacePixels
 
     -- * Writing pixels
   , fillSurface
@@ -56,7 +57,7 @@ import Control.Monad ((>=>))
 import Data.Int (Int32)
 import Data.Text qualified as Text
 import Foreign.Marshal.Alloc (alloca)
-import Foreign.Ptr (Ptr)
+import Foreign.Ptr (Ptr, castPtr)
 import Foreign.Storable (peek, poke)
 
 import SDL3.High.Color (Color (..), PixelFormat (..), mapColor)
@@ -84,6 +85,15 @@ surfaceHandle (Surface ptr _ _ _) = ptr
 -- | The surface's dimensions in pixels.
 surfaceSize :: Surface -> Size
 surfaceSize (Surface _ size_ _ _) = size_
+
+-- | The surface's raw pixel buffer, with its stride.
+--
+-- The buffer is owned by the surface and is only valid while it lives. This is
+-- what a texture upload needs.
+surfacePixels :: Surface -> IO (Ptr (), Int)
+surfacePixels surface = do
+  raw <- peek (surfaceHandle surface)
+  pure (castPtr raw.pixels, fromIntegral raw.pitch)
 
 -- | The surface's pixel format.
 surfaceFormat :: Surface -> PixelFormat
