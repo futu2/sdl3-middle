@@ -29,7 +29,7 @@ example =
     [Gamepad]
     "examples/demo/snake"
     (Size (round (blockSize * fromIntegral boardWidth)) (round (blockSize * fromIntegral boardHeight)))
-    (pure initialGame)
+    (liftApp Time.ticksMS >>= pure . initialGame)
     react
     frame
 
@@ -41,7 +41,9 @@ react event = case event of
     | k.key == KeyCursorDown || k.key == KeyS -> modifyState (turn DirDown)
     | k.key == KeyLeft || k.key == KeyA -> modifyState (turn DirLeft)
     | k.key == KeyRight || k.key == KeyD -> modifyState (turn DirRight)
-    | k.key == KeyR -> modifyState reset
+    | k.key == KeyR -> do
+        clock <- liftApp Time.ticksMS
+        modifyState (reset clock)
     | otherwise -> pure ()
   _ -> pure ()
 

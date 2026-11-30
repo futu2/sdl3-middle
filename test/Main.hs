@@ -674,22 +674,41 @@ snakeTests =
             turned = Snake.step down
          in (Snake.headAtOf straight /= Snake.headAtOf turned) ~?= True
     , "there is food on the board at the start" ~:
-        (length (Snake.foodCells Snake.initialWorld) >= 1) ~?= True
+        (length (Snake.foodCells Snake.initialWorld) >= 1) ~?= True    , "the snake actually moves when frames tick" ~:
+        -- The bug this pins: advanceGame used to overwrite elapsedMs on every
+        -- frame, so the elapsed time never reached a full step and the snake
+        -- stood still forever.
+        let start = Snake.initialGame 1000
+            frameAt ms = foldl (\g t -> Snake.advanceGame t g) start [1001, 1002 .. ms]
+            after = foldl (\g t -> Snake.advanceGame t g) start [1001, 1002 .. 1500]
+         in (Snake.headAtOf (Snake.worldOf after) /= Snake.headAtOf (Snake.worldOf start))
+              ~?= True
+    , "half a step does not move the snake" ~:
+        let start = Snake.initialGame 1000
+            after = Snake.advanceGame 1060 start
+         in Snake.headAtOf (Snake.worldOf after) ~?= Snake.headAtOf (Snake.worldOf start)
+    , "the carried remainder still adds up" ~:
+        -- Two 60ms frames are 120ms: not a step. Three are 180ms: one step.
+        let start = Snake.initialGame 1000
+            after = foldl (\g t -> Snake.advanceGame t g) start [1060, 1120, 1180]
+         in (Snake.headAtOf (Snake.worldOf after) /= Snake.headAtOf (Snake.worldOf start))
+              ~?= True
+
     , "advancing without a full step changes nothing" ~:
-        let game = Snake.initialGame
+        let game = Snake.initialGame 0
          in Snake.worldOf (Snake.advanceGame 100 game) ~?= Snake.worldOf game
     , "a full step advances the snake" ~:
-        let game = Snake.initialGame
+        let game = Snake.initialGame 0
             after = Snake.advanceGame 125 game
          in (Snake.headAtOf (Snake.worldOf after) /= Snake.headAtOf (Snake.worldOf game)) ~?= True
     , "an enormous clock jump does not hang" ~:
         -- A suspended window can report a huge gap; the loop must cope.
-        let after = Snake.advanceGame 100000 Snake.initialGame
+        let after = Snake.advanceGame 100000 (Snake.initialGame 0)
          in (Snake.snakeLength (Snake.worldOf after) >= 0) ~?= True
     , "reset keeps the best score" ~:
-        let game = Snake.initialGame {Snake.best = 7}
-         in Snake.bestOf (Snake.reset game) ~?= 7
+        let game = (Snake.initialGame 0) {Snake.best = 7}
+         in Snake.bestOf (Snake.reset 0 game) ~?= 7
     , "a snake cannot reverse into itself" ~:
-        let turned = Snake.turn Snake.DirLeft Snake.initialGame
+        let turned = Snake.turn Snake.DirLeft (Snake.initialGame 0)
          in Snake.nextDirectionOf (Snake.worldOf turned) ~?= Snake.DirRight
     ]

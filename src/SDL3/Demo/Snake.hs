@@ -29,6 +29,7 @@ module SDL3.Demo.Snake
   , tailAtOf
   , bestOf
   , worldOf
+  , elapsedMsOf
   , snakeLength
   , foodCells
   , cellAt
@@ -102,12 +103,16 @@ wrap :: (Int, Int) -> (Int, Int)
 wrap (x, y) = (x `mod` boardWidth, y `mod` boardHeight)
 
 -- | The starting game: a one-cell snake in the middle, four pieces of food, and
--- a clock at zero.
-initialGame :: Game
-initialGame =
+-- a clock anchored at the given time.
+--
+-- The anchor matters. Starting from zero means the first frame sees a clock
+-- reading tens of thousands of milliseconds and tries to step the snake that
+-- many times, which looks like the game freezing and then losing instantly.
+initialGame :: Word64 -> Game
+initialGame startMs =
   Game
     { world = initialWorld
-    , elapsedMs = 0
+    , elapsedMs = startMs
     , best = 0
     }
 
@@ -126,8 +131,8 @@ initialWorld = foldl (\w _ -> addFood w) base [1 :: Int .. 4]
   cy = boardHeight `div` 2
 
 -- | Start over, keeping the best score.
-reset :: Game -> Game
-reset game = initialGame {best = game.best}
+reset :: Word64 -> Game -> Game
+reset startMs game = (initialGame startMs) {best = game.best}
 
 -- | Point the snake somewhere else, ignoring a request to reverse into itself.
 turn :: Direction -> Game -> Game
@@ -158,20 +163,25 @@ opposite a b = case (a, b) of
 -- thousand steps without a display.
 advanceGame :: Word64 -> Game -> Game
 advanceGame nowMs game
-  | steps == 0 = game {elapsedMs = nowMs}
+  | steps == 0 = game
   | otherwise =
       let stepped = foldl (\w _ -> step w) game.world [1 .. steps]
           grown = snakeLength stepped > snakeLength game.world
           bestSoFar = max game.best (snakeLength stepped)
        in game
             { world = stepped
-            , -- Advance by whole steps only, so the remainder is carried into
-              -- the next frame rather than dropped.
+            , -- Advance by whole steps and nothing else. The remainder stays in
+              -- the difference between the clock and this mark, so it carries
+              -- into the next frame instead of being thrown away.
               elapsedMs = game.elapsedMs + steps * stepRateMs
             , best = if grown then bestSoFar else game.best
             }
  where
-  steps = (nowMs - game.elapsedMs) `div` stepRateMs
+  -- Guard against a clock that runs backwards without also swallowing real
+  -- elapsed time: clamp the reading up to the mark, never the mark up to the
+  -- reading.
+  reading = max nowMs game.elapsedMs
+  steps = (reading - game.elapsedMs) `div` stepRateMs
 
 -- | Advance the snake by one cell, applying the rules.
 --
@@ -287,3 +297,7 @@ bestOf game = game.best
 -- | The board inside a game.
 worldOf :: Game -> World
 worldOf game = game.world
+
+-- | The clock mark, for diagnostics.
+elapsedMsOf :: Game -> Word64
+elapsedMsOf game = game.elapsedMs
