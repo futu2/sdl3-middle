@@ -57,11 +57,13 @@ import GHC.Records (getField)
 
 import SDL3.High.Geometry (FPoint (..), Point (..))
 import SDL3.High.Gamepad (Axis (..), Button (..), GamepadId (..))
+import SDL3.High.Joystick (Hat, JoystickId (..), hatFromMask)
 import SDL3.High.Key (Key (..))
 import SDL3.High.Internal (cbool, peekTextConst, throwSdl)
 import SDL3.High.Window (WindowId (..))
 import SDL3.Sys.Events qualified as SDL
 import SDL3.Sys.Gamepad qualified as SDL.Gamepad
+import SDL3.Sys.Joystick qualified as SDL.Joystick
 import SDL3.Sys.Keycode qualified as SDL.Keycode
 import SDL3.Sys.Keyboard qualified as SDL.Keyboard
 import SDL3.Sys.Mouse qualified as SDL.Mouse
@@ -215,6 +217,16 @@ data Event
   | -- | A controller's stick or trigger moved, with the axis value in
     -- @[-1, 1]@ for sticks and @[0, 1]@ for triggers.
     GamepadAxisEvent GamepadId Axis Float
+  | -- | A joystick was connected.
+    JoystickAdded JoystickId
+  | -- | A joystick was disconnected.
+    JoystickRemoved JoystickId
+  | -- | A joystick button changed, by index.
+    JoystickButtonEvent JoystickId Int Bool
+  | -- | A joystick axis moved, by index, normalised to @[-1, 1]@.
+    JoystickAxisEvent JoystickId Int Float
+  | -- | A joystick hat moved, by index.
+    JoystickHatEvent JoystickId Int Hat
   | -- | An event this library does not model, by SDL's numeric type.
     Other Word32
   deriving stock (Eq, Show)
@@ -309,6 +321,12 @@ decodeEvent eventPtr = do
       | ty == eventCode SDL.SDL_EVENT_GAMEPAD_BUTTON_DOWN -> gamepadButtonEvent True
       | ty == eventCode SDL.SDL_EVENT_GAMEPAD_BUTTON_UP -> gamepadButtonEvent False
       | ty == eventCode SDL.SDL_EVENT_GAMEPAD_AXIS_MOTION -> gamepadAxisEvent
+      | ty == eventCode SDL.SDL_EVENT_JOYSTICK_ADDED -> joystickDeviceEvent JoystickAdded
+      | ty == eventCode SDL.SDL_EVENT_JOYSTICK_REMOVED -> joystickDeviceEvent JoystickRemoved
+      | ty == eventCode SDL.SDL_EVENT_JOYSTICK_BUTTON_DOWN -> joystickButtonEvent True
+      | ty == eventCode SDL.SDL_EVENT_JOYSTICK_BUTTON_UP -> joystickButtonEvent False
+      | ty == eventCode SDL.SDL_EVENT_JOYSTICK_AXIS_MOTION -> joystickAxisEvent
+      | ty == eventCode SDL.SDL_EVENT_JOYSTICK_HAT_MOTION -> joystickHatEvent
       | isWindowType ty -> windowEvent ty
       | otherwise -> pure (Other ty)
  where
@@ -444,6 +462,40 @@ decodeEvent eventPtr = do
           (axisOfSDL (SDL.Gamepad.SDL_GamepadAxis (fromIntegral axis)))
           (fromIntegral value / 32767)
       )
+
+  joystickDeviceEvent constructor = do
+    ev <- peek eventPtr
+    let SDL.SDL_JoyDeviceEvent {SDL.which = ident} = getField @"jdevice" ev
+    pure (constructor (JoystickId (fromIntegral ident)))
+
+  joystickButtonEvent down = do
+    ev <- peek eventPtr
+    let SDL.SDL_JoyButtonEvent {SDL.which = ident, SDL.button = index} =
+          getField @"jbutton" ev
+    pure (JoystickButtonEvent (JoystickId (fromIntegral ident)) (fromIntegral index) down)
+
+  joystickAxisEvent = do
+    ev <- peek eventPtr
+    let SDL.SDL_JoyAxisEvent
+          { SDL.which = ident
+          , SDL.axis = index
+          , SDL.value = value
+          } = getField @"jaxis" ev
+    pure
+      ( JoystickAxisEvent
+          (JoystickId (fromIntegral ident))
+          (fromIntegral index)
+          (fromIntegral value / 32767)
+      )
+
+  joystickHatEvent = do
+    ev <- peek eventPtr
+    let SDL.SDL_JoyHatEvent
+          { SDL.which = ident
+          , SDL.hat = index
+          , SDL.value = value
+          } = getField @"jhat" ev
+    pure (JoystickHatEvent (JoystickId (fromIntegral ident)) (fromIntegral index) (hatFromMask (fromIntegral value)))
 
   windowEvent ty = do
     ev <- peek eventPtr

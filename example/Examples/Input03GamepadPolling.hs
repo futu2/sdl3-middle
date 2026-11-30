@@ -86,7 +86,7 @@ lightTrigger :: Renderer -> Gamepad -> Axis -> IO ()
 lightTrigger r pad axis = do
   value <- getAxis pad axis
   when (value > 0.03) do
-    let (x, _) = if axis == AxisLeftTrigger then (127 :: Float, 0) else (481, 0)
+    let x = if axis == AxisLeftTrigger then 127 else 481
         height = value * 65
     fillRect r (FRect x (1 + (65 - height)) 37 height)
 

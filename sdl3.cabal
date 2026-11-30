@@ -31,6 +31,7 @@ library
       SDL3.High.Geometry
       SDL3.High.Init
       SDL3.High.Internal
+      SDL3.High.Joystick
       SDL3.High.Key
       SDL3.High.Render
       SDL3.High.Surface
@@ -76,6 +77,8 @@ executable sdl3
   other-modules:
       Examples
       Examples.Common
+      Examples.Input01JoystickPolling
+      Examples.Input02JoystickEvents
       Examples.Input03GamepadPolling
       Examples.Input04GamepadEvents
       Examples.Input05GamepadRumble

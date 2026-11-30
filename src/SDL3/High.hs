@@ -13,6 +13,7 @@ module SDL3.High
   , module SDL3.High.Events
   , module SDL3.High.Gamepad
   , module SDL3.High.Geometry
+  , module SDL3.High.Joystick
   , module SDL3.High.Key
   , module SDL3.High.Init
   , module SDL3.High.Render
@@ -30,6 +31,7 @@ import SDL3.High.Color
 import SDL3.High.Events
 import SDL3.High.Gamepad
 import SDL3.High.Geometry
+import SDL3.High.Joystick
 import SDL3.High.Key
 import SDL3.High.Init
 import SDL3.High.Internal (SdlException (..), sdlExceptionMessage)

@@ -59,15 +59,15 @@ handle _ state event = case event of
     let verb = if down then "pressed" else "released"
     pure state {history = push state (Text.unwords ["Gamepad", tshow ident, name, verb])}
   GamepadAxisEvent ident axis value -> do
-    now <- Time.ticksMS
-    if now < state.lastMotion
+    stamp <- Time.ticksMS
+    if stamp < state.lastMotion
       then pure state
       else do
         name <- axisName axis
         let reading = Text.pack (show (round (value * 32767) :: Int))
         pure
           state
-            { lastMotion = now + motionCooldownMs
+            { lastMotion = stamp + motionCooldownMs
             , history = push state (Text.unwords ["Gamepad", tshow ident, name, "->", reading])
             }
   _ -> pure state

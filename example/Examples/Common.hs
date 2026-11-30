@@ -33,7 +33,6 @@ module Examples.Common
 
 import Data.IORef (newIORef, readIORef, writeIORef)
 import Data.Text (Text)
-import Data.List (nub)
 import Data.Word (Word32, Word64)
 import Foreign.Marshal.Alloc (mallocBytes)
 import Foreign.Ptr (Ptr, castPtr)

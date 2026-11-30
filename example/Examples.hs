@@ -15,6 +15,8 @@ import Data.List (find)
 import Data.Text (Text)
 
 import Examples.Common (Example (..))
+import Examples.Input01JoystickPolling qualified as JoystickPolling
+import Examples.Input02JoystickEvents qualified as JoystickEvents
 import Examples.Input03GamepadPolling qualified as GamepadPolling
 import Examples.Input04GamepadEvents qualified as GamepadEvents
 import Examples.Input05GamepadRumble qualified as GamepadRumble
@@ -39,7 +41,9 @@ import Examples.Renderer20Blending qualified as Blending
 -- | Every ported example, keyed by the path SDL uses for it.
 examples :: [(Text, Example)]
 examples =
-  [ ("input/gamepad-polling", GamepadPolling.example)
+  [ ("input/joystick-polling", JoystickPolling.example)
+  , ("input/joystick-events", JoystickEvents.example)
+  , ("input/gamepad-polling", GamepadPolling.example)
   , ("input/gamepad-events", GamepadEvents.example)
   , ("input/gamepad-rumble", GamepadRumble.example)
   , ("renderer/clear", Clear.example)
