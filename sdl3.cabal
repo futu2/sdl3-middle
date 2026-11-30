@@ -38,6 +38,7 @@ library
       SDL3.High.Locale
       SDL3.High.Power
       SDL3.High.Render
+      SDL3.High.Storage
       SDL3.High.Surface
       SDL3.High.Time
       SDL3.High.Window
@@ -107,6 +108,7 @@ executable sdl3
       Examples.Renderer18DebugText
       Examples.Renderer19AffineTextures
       Examples.Renderer20Blending
+      Examples.Storage01User
       Paths_sdl3
   autogen-modules:
       Paths_sdl3

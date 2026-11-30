@@ -24,6 +24,14 @@ adheres to the [Haskell Package Versioning Policy](https://pvp.haskell.org).
 
 ### Added
 
+- New `SDL3.High.Storage` module: `withUserStorage` brackets the platform's
+  per-application data directory, `prefPath` gives the same location as a
+  plain path, and `readStorageFile`/`writeStorageFile`/`fileSize`/
+  `fileExists`/`createStorageDirectory`/`removeStoragePath`/`renameStoragePath`
+  work on it. `waitUntilReady` covers SDL's asynchronous open.
+- Ported `examples/storage/01-user`, using `forkIO` and `IORef` where the C
+  original uses SDL threads, a semaphore and an atomic int.
+
 - New `SDL3.High.Dialog` module: native open/save/folder pickers, in both a
   blocking form (`openFile`, `saveFile`, `openFolder`) and an asynchronous one
   taking a continuation. File filters are described with `FileFilter`, and the

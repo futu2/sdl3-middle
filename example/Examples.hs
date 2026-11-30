@@ -24,6 +24,7 @@ import Examples.Misc01Power qualified as Power
 import Examples.Misc02Clipboard qualified as Clipboard
 import Examples.Misc03Locale qualified as Locale
 import Examples.Misc04Dialog qualified as DialogExample
+import Examples.Storage01User qualified as StorageUser
 import Examples.Renderer01Clear qualified as Clear
 import Examples.Renderer02Primitives qualified as Primitives
 import Examples.Renderer03Lines qualified as Lines
@@ -45,7 +46,8 @@ import Examples.Renderer20Blending qualified as Blending
 -- | Every ported example, keyed by the path SDL uses for it.
 examples :: [(Text, Example)]
 examples =
-  [ ("misc/power", Power.example)
+  [ ("storage/user", StorageUser.example)
+  , ("misc/power", Power.example)
   , ("misc/clipboard", Clipboard.example)
   , ("misc/locale", Locale.example)
   , ("misc/dialog", DialogExample.example)

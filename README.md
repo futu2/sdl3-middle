@@ -85,6 +85,7 @@ construction side, because the config's type is known from `withWindow`.
 | `SDL3.High.Color` | `Color`, `FColor`, a named palette, pixel formats |
 | `SDL3.High.Gamepad` | `Gamepad`, identity by role, axes, buttons, rumble |
 | `SDL3.High.Geometry` | `Point`, `Size`, `Rect`, `FRect`, display bounds |
+| `SDL3.High.Storage` | save data in the platform's user directory |
 | `SDL3.High.Surface` | CPU pixel buffers, filling, BMP I/O, reading the screen back |
 | `SDL3.High.Time` | `now`, `nanosSince`, `limitFrameRate`, sleeping, unit conversions |
 
@@ -372,7 +373,8 @@ What the loop gives you, without the boilerplate:
 ## Ported SDL3 examples
 
 Every example in SDL's own `examples/renderer/` and `examples/input/`
-directories, and all four from `examples/misc/`, have been ported as a
+directories, all four from `examples/misc/`, and the one from
+`examples/storage/`, have been ported as a
 module under `example/Examples/`, and they share one executable:
 
 ```sh
@@ -405,6 +407,7 @@ The ported set:
 | `misc/clipboard` | reading and writing the clipboard |
 | `misc/locale` | choosing a language from the user's preferences |
 | `misc/dialog` | a native file picker |
+| `storage/user` | saving to the user data directory off the main thread |
 | `input/joystick-polling` | raw axes, buttons and hats by index |
 | `input/joystick-events` | the same, event-driven, with hotplug |
 | `input/gamepad-polling` | the polling input style, drawing live pad state |
