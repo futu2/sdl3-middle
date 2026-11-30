@@ -44,8 +44,7 @@ main = withSdl [Video, Events] do
     if any isQuit events
       then pure ()
       else do
-        let Size w h = Size 640 480
-            box = FRect (w / 2 - 32) (h / 2 - 32) 64 64
+        let box = FRect 288 208 64 64   -- centred for a 640×480 window
         clear renderer (rgb 18 22 34)
         setDrawColor renderer (rgb 240 180 60)
         fillRect renderer box
@@ -391,17 +390,15 @@ What the loop gives you, without the boilerplate:
   callback still tears everything down.
 * `Quit` and Escape stop the loop; anything else, call `requestQuit`.
 * `appFrameRate` paces frames (`atMost 60`, or `unlimited`).
-* `appDuration` bounds a run, which is what the examples use to exit on their
-  own.
+* `appDuration` bounds a run by wall-clock time, for a demo that should
+  exit on its own.
 * `runFrames n app` draws exactly `n` frames with no clock and no display,
   which is how the tests cover the loop.
 
 ## Ported SDL3 examples
 
-Every example in SDL's own `examples/renderer/` and `examples/input/`
-directories, all four from `examples/misc/`, and the one from
-`examples/storage/`, have been ported as a
-module under `example/Examples/`, and they share one executable:
+SDL ships 38 examples. Ones that this library's API can express today have been
+ported as modules under `example/Examples/`; they share one executable:
 
 ```sh
 nix run .#sdl3                # list what is available
@@ -412,6 +409,7 @@ The ported set:
 
 | Example | Shows |
 | --- | --- |
+| **renderer** | |
 | `renderer/clear` | clearing to a colour that fades over time |
 | `renderer/primitives` | points, lines, rectangles, filled rectangles |
 | `renderer/lines` | individual lines and connected polylines |
@@ -429,50 +427,63 @@ The ported set:
 | `renderer/debug-text` | SDL's built-in 8x8 debug font |
 | `renderer/affine-textures` | a rotating 3D cube via affine texture mapping |
 | `renderer/blending` | the blend modes side by side |
+| **input** | |
+| `input/joystick-polling` | raw axes, buttons and hats by index |
+| `input/joystick-events` | the same, event-driven, with hotplug |
+| `input/gamepad-polling` | polling pad state onto a diagram |
+| `input/gamepad-events` | the event-driven style, with hotplug |
+| `input/gamepad-rumble` | button-driven rumble |
+| **misc** | |
 | `misc/power` | battery state and charge |
 | `misc/clipboard` | reading and writing the clipboard |
 | `misc/locale` | choosing a language from the user's preferences |
 | `misc/dialog` | a native file picker |
+| **storage and audio** | |
 | `storage/user` | saving to the user data directory off the main thread |
 | `audio/simple-playback` | generating and queueing a sine wave |
-| `input/joystick-polling` | raw axes, buttons and hats by index |
-| `input/joystick-events` | the same, event-driven, with hotplug |
-| `input/gamepad-polling` | the polling input style, drawing live pad state |
-| `input/gamepad-events` | the event-driven style, with hotplug |
-| `input/gamepad-rumble` | button-driven rumble |
 
-Each mirrors the C original's structure: `SDL_AppInit`, `SDL_AppEvent`,
-`SDL_AppIterate` and the module-level state all map onto the same pieces here.
-Two substitutions were necessary:
+### What is and is not ported
 
-* The C examples load `sample.png` with `SDL_LoadTexture`, which lives in
-  SDL_image and is not part of these bindings. The ports generate a
-  checkerboard texture instead, so they work with no external assets.
-* `SDL_randf()` is replaced with deterministic values so the output is
-  reproducible.
+| SDL directory | Ported | Why the rest is missing |
+| --- | --- | --- |
+| `renderer/` | 17 of 17 | complete |
+| `input/` | 5 of 5 | complete |
+| `misc/` | 4 of 4 | complete |
+| `storage/` | 1 of 1 | complete |
+| `audio/` | 1 of 5 | the other four need the callback-based stream API, which is not wrapped |
+| `demo/` | 0 of 4 | complete games; each needs APIs this library does not have yet |
+| `camera/` | 0 of 1 | no camera subsystem |
+| `pen/` | 0 of 1 | no pen subsystem |
+| `gpu/` | 0 of 1 | a shader pipeline, a different abstraction from a 2D renderer |
+| `asyncio/` | 0 of 1 | no async IO layer |
 
-The remaining official examples — audio, input, camera, pen, GPU, storage,
-dialog, asyncio and the four demos — need high-level modules that do not exist
-yet (audio, joystick/gamepad, camera, pen, GPU, storage, dialog). They are the
-next step rather than something the current API can express.
+So 28 of 38. The gap is concentrated in subsystems rather than in what the
+library does badly: 2D rendering, input, events, windows, timing, storage,
+dialogs, clipboard, power and locale are all covered end to end.
+
+Two substitutions were necessary across the ports, both because these bindings
+exclude SDL_image and SDL_mixer:
+
+* Examples that load `sample.png` or `gamepad_front.png` generate their imagery
+  with drawing calls instead.
+* `loadWav` covers the one audio format SDL decodes without extra libraries.
 
 
-## Running the demo
+## Running the examples
 
 ```sh
-nix run .#sdl3                             # animated bouncing square
-nix run .#sdl3 -- --fps 30 --width 1024    # cap the frame rate / resize
-nix run .#sdl3 -- --frames 120             # exit after 120 frames
-SDL_VIDEODRIVER=offscreen nix run .#sdl3 -- --frames 3   # headless
+nix run .#sdl3                     # list what is available
+nix run .#sdl3 -- renderer/clear   # run one
 ```
 
-The loop is frame-rate limited (`--fps`, default 60, `0` for unlimited) and
-integrates real elapsed time, so the square moves at the same speed no matter
-how fast the machine renders. The window title shows the frame count and the
-current rate. Press `Esc` or close the window to quit.
+Every example runs until you close its window or press `Esc`. They are also
+exercised headlessly in CI:
 
-`nix build .#sdl3` builds the library, executable and test suite, and the test
-suite runs as part of that build (under SDL's `offscreen` driver).
+```sh
+nix build .#sdl3    # library, executable and test suite; the suite runs under
+                    # SDL's offscreen driver, so no display is needed
+```
+
 
 Two extra flakes outputs are exposed for inspection:
 
