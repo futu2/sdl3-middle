@@ -20,6 +20,9 @@ import Examples.Input02JoystickEvents qualified as JoystickEvents
 import Examples.Input03GamepadPolling qualified as GamepadPolling
 import Examples.Input04GamepadEvents qualified as GamepadEvents
 import Examples.Input05GamepadRumble qualified as GamepadRumble
+import Examples.Misc01Power qualified as Power
+import Examples.Misc02Clipboard qualified as Clipboard
+import Examples.Misc03Locale qualified as Locale
 import Examples.Renderer01Clear qualified as Clear
 import Examples.Renderer02Primitives qualified as Primitives
 import Examples.Renderer03Lines qualified as Lines
@@ -41,7 +44,10 @@ import Examples.Renderer20Blending qualified as Blending
 -- | Every ported example, keyed by the path SDL uses for it.
 examples :: [(Text, Example)]
 examples =
-  [ ("input/joystick-polling", JoystickPolling.example)
+  [ ("misc/power", Power.example)
+  , ("misc/clipboard", Clipboard.example)
+  , ("misc/locale", Locale.example)
+  , ("input/joystick-polling", JoystickPolling.example)
   , ("input/joystick-events", JoystickEvents.example)
   , ("input/gamepad-polling", GamepadPolling.example)
   , ("input/gamepad-events", GamepadEvents.example)

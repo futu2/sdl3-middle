@@ -25,6 +25,7 @@ library
       SDL3
       SDL3.High
       SDL3.High.App
+      SDL3.High.Clipboard
       SDL3.High.Color
       SDL3.High.Events
       SDL3.High.Gamepad
@@ -33,6 +34,8 @@ library
       SDL3.High.Internal
       SDL3.High.Joystick
       SDL3.High.Key
+      SDL3.High.Locale
+      SDL3.High.Power
       SDL3.High.Render
       SDL3.High.Surface
       SDL3.High.Time
@@ -82,6 +85,9 @@ executable sdl3
       Examples.Input03GamepadPolling
       Examples.Input04GamepadEvents
       Examples.Input05GamepadRumble
+      Examples.Misc01Power
+      Examples.Misc02Clipboard
+      Examples.Misc03Locale
       Examples.Renderer01Clear
       Examples.Renderer02Primitives
       Examples.Renderer03Lines

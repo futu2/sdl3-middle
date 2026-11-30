@@ -8,7 +8,6 @@ module Examples.Input01JoystickPolling (example) where
 import Control.Monad (forM_, unless)
 
 import Examples.Common qualified as C
-import Examples.Common (Env (..))
 
 import SDL3.High
 

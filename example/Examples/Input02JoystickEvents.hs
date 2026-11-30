@@ -9,7 +9,6 @@ import Data.Text qualified as Text
 import Data.Word (Word64)
 
 import Examples.Common qualified as C
-import Examples.Common (Env (..))
 
 import SDL3.High
 import SDL3.High.Time qualified as Time
