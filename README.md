@@ -108,6 +108,7 @@ withRenderer window \renderer -> do
 though it synchronises with the GPU, so keep it out of the frame loop.
 
 ## Ported SDL3 examples
+
 Every example in SDL's own `examples/renderer/` directory has been ported as a
 module under `example/Examples/`, and they share one executable:
 
