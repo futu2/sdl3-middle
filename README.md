@@ -301,7 +301,8 @@ What the loop gives you, without the boilerplate:
 
 ## Ported SDL3 examples
 
-Every example in SDL's own `examples/renderer/` directory has been ported as a
+Every example in SDL's own `examples/renderer/` directory, and the three
+gamepad ones from `examples/input/`, have been ported as a
 module under `example/Examples/`, and they share one executable:
 
 ```sh
@@ -330,6 +331,9 @@ The ported set:
 | `renderer/debug-text` | SDL's built-in 8x8 debug font |
 | `renderer/affine-textures` | a rotating 3D cube via affine texture mapping |
 | `renderer/blending` | the blend modes side by side |
+| `input/gamepad-polling` | the polling input style, drawing live pad state |
+| `input/gamepad-events` | the event-driven style, with hotplug |
+| `input/gamepad-rumble` | button-driven rumble |
 
 Each mirrors the C original's structure: `SDL_AppInit`, `SDL_AppEvent`,
 `SDL_AppIterate` and the module-level state all map onto the same pieces here.

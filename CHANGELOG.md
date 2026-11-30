@@ -24,6 +24,13 @@ adheres to the [Haskell Package Versioning Policy](https://pvp.haskell.org).
 
 ### Added
 
+- `App` gained `appSubsystems`, so an application can request audio, gamepad
+  or joystick support; previously the loop always brought up only video and
+  events, which made `runApp` unusable for anything that reads a controller.
+- `Gamepad` gained `gamepadMapping`, `axisName` and `buttonName`.
+- Ported `examples/input/gamepad-polling`, `gamepad-events` and
+  `gamepad-rumble`.
+
 - New `SDL3.High.Gamepad` module: controllers addressed by role rather than by
   index. `GamepadId` identifies a pad across reconnections, `withGamepad`
   opens and closes one, `getAxis`/`getButton` read sticks and buttons with
