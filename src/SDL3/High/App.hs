@@ -49,6 +49,7 @@ module SDL3.High.App
   ) where
 
 import Control.Monad (foldM, when)
+import Data.List (nub)
 import Data.IORef (IORef, newIORef, readIORef, writeIORef)
 import Data.Text (Text)
 import Prelude hiding (init)
@@ -114,6 +115,11 @@ data App state = App
     appEvent :: AppEnv -> state -> Event -> IO state
   , -- | Draw one frame.
     appFrame :: AppEnv -> state -> IO ()
+  , -- | SDL subsystems to bring up, in addition to video and events.
+    --
+    -- Audio, gamepads and joysticks each need their subsystem initialised
+    -- before SDL will report them.
+    appSubsystems :: [Subsystem]
   , -- | Target frame rate.
     appFrameRate :: FrameRate
   , -- | Stop after this many seconds. 'Nothing' runs until quit.
@@ -134,6 +140,7 @@ defaultConfig initialState =
     , appInit = \_ -> pure initialState
     , appEvent = \_ state _ -> pure state
     , appFrame = \_ _ -> pure ()
+    , appSubsystems = []
     , appFrameRate = atMost 60
     , appDuration = Nothing
     }
@@ -170,7 +177,7 @@ runApp = runAppWith (\_ -> pure ())
 -- as a texture loaded from disk or a font atlas.
 runAppWith :: (AppEnv -> IO ()) -> App state -> IO ()
 runAppWith setup app =
-  withSdl [Video, Events] do
+  withSdl (nub ([Video, Events] <> app.appSubsystems)) do
     setAppMetadata
       AppMetadata
         { name = app.appTitle
@@ -223,7 +230,7 @@ withinDuration app startedAt = case app.appDuration of
 -- draws without crashing.
 runFrames :: Int -> App state -> IO ()
 runFrames count app =
-  withSdl [Video, Events] do
+  withSdl (nub ([Video, Events] <> app.appSubsystems)) do
     withWindow (windowConfig app) \win ->
       withRenderer win \renderer -> do
         setLogicalSize renderer app.appSize

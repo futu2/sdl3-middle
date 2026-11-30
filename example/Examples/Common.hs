@@ -17,6 +17,7 @@ module Examples.Common
     -- * Building an example
   , mkExample
   , mkExampleWith
+  , mkExampleIn
 
     -- * Re-exported from the library
   , AppEnv (..)
@@ -32,6 +33,7 @@ module Examples.Common
 
 import Data.IORef (newIORef, readIORef, writeIORef)
 import Data.Text (Text)
+import Data.List (nub)
 import Data.Word (Word32, Word64)
 import Foreign.Marshal.Alloc (mallocBytes)
 import Foreign.Ptr (Ptr, castPtr)
@@ -50,6 +52,8 @@ type Env = AppEnv
 data Example = Example
   { title :: Text
   , size :: Size
+  , -- | The SDL subsystems this example needs.
+    subsystems :: [Subsystem]
   , run :: IO ()
   }
 
@@ -70,6 +74,7 @@ mkExample
   -> Example
 mkExample exampleTitle logicalSize onInit onEvent onFrame =
   build
+    [Video, Events]
     exampleTitle
     logicalSize
     onInit
@@ -88,21 +93,37 @@ mkExampleWith
   -> (AppEnv -> state -> Event -> IO state)
   -> (AppEnv -> state -> IO state)
   -> Example
-mkExampleWith = build
+mkExampleWith = build [Video, Events]
 
--- | The shared implementation: hold the example's state in a reference so
--- either callback can replace it, then hand the work to 'runApp'.
-build
-  :: Text
+-- | Like 'mkExample', but request additional SDL subsystems.
+--
+-- Input examples need 'Gamepad' or 'Joystick' before SDL will report devices.
+mkExampleIn
+  :: [Subsystem]
+  -> Text
   -> Size
   -> (AppEnv -> IO state)
   -> (AppEnv -> state -> Event -> IO state)
   -> (AppEnv -> state -> IO state)
   -> Example
-build exampleTitle logicalSize onInit onEvent onFrame =
+mkExampleIn extraSubsystems title_ size_ onInit_ onEvent_ onFrame_ =
+  build extraSubsystems title_ size_ onInit_ onEvent_ onFrame_
+
+-- | The shared implementation: hold the example's state in a reference so
+-- either callback can replace it, then hand the work to 'runApp'.
+build
+  :: [Subsystem]
+  -> Text
+  -> Size
+  -> (AppEnv -> IO state)
+  -> (AppEnv -> state -> Event -> IO state)
+  -> (AppEnv -> state -> IO state)
+  -> Example
+build subsystemsOfArg exampleTitle logicalSize onInit onEvent onFrame =
   Example
     { title = exampleTitle
     , size = logicalSize
+    , subsystems = [Video, Events]
     , run =
         runApp
           App
@@ -119,11 +140,14 @@ build exampleTitle logicalSize onInit onEvent onFrame =
                 state <- readIORef ref
                 state' <- onFrame env state
                 writeIORef ref state'
+            , appSubsystems = subsystemsOf
             , appFrameRate = atMost 60
             -- The C examples run until the user closes them, so does this.
             , appDuration = Nothing
             }
     }
+ where
+  subsystemsOf = subsystemsOfArg
 
 -- | A float colour from 0-255 components.
 rgbF :: Int -> Int -> Int -> FColor

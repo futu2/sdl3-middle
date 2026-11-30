@@ -46,6 +46,9 @@ module SDL3.High.Gamepad
 
     -- * Identity
   , gamepadName
+  , gamepadMapping
+  , axisName
+  , buttonName
   , gamepadType
   , GamepadType (..)
   , gamepadVendor
@@ -71,13 +74,14 @@ module SDL3.High.Gamepad
 
 import Control.Exception (bracket)
 import Data.Text (Text)
+import Data.Text (Text)
 import Data.Word (Word16, Word32)
 import Foreign.Marshal.Alloc (alloca)
 import Foreign.Marshal.Array (peekArray)
 import Foreign.Ptr (Ptr, nullPtr)
 import Foreign.Storable (peek)
 
-import SDL3.High.Internal (check, checkPtr, peekTextConst)
+import SDL3.High.Internal (check, checkPtr, peekText, peekTextConst)
 import SDL3.Sys.Gamepad qualified as SDL
 import SDL3.Sys.Joystick qualified as SDL.Joystick
 
@@ -134,6 +138,25 @@ openGamepad (GamepadId ident) = Gamepad <$> (SDL.openGamepadSafe ident >>= check
 -- | Close a controller.
 closeGamepad :: Gamepad -> IO ()
 closeGamepad (Gamepad ptr) = SDL.closeGamepad ptr
+
+-- | The mapping string SDL uses to interpret this controller.
+--
+-- Useful for diagnostics ("why is my pad's d-pad inverted?"), and what a user
+-- would paste into a custom mapping file.
+gamepadMapping :: Gamepad -> IO (Maybe Text)
+gamepadMapping (Gamepad ptr) = do
+  raw <- SDL.getGamepadMappingSafe ptr
+  if raw == nullPtr
+    then pure Nothing
+    else Just <$> peekText raw
+
+-- | SDL's name for an axis, e.g. @"leftx"@.
+axisName :: Axis -> IO Text
+axisName axis = peekTextConst =<< SDL.getGamepadStringForAxisSafe (axisValue axis)
+
+-- | SDL's name for a button, e.g. @"south"@.
+buttonName :: Button -> IO Text
+buttonName button = peekTextConst =<< SDL.getGamepadStringForButtonSafe (buttonValue button)
 
 -- | The controller's human-readable name, e.g. @\"Xbox Wireless Controller\"@.
 gamepadName :: Gamepad -> IO Text

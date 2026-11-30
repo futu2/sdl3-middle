@@ -76,6 +76,9 @@ executable sdl3
   other-modules:
       Examples
       Examples.Common
+      Examples.Input03GamepadPolling
+      Examples.Input04GamepadEvents
+      Examples.Input05GamepadRumble
       Examples.Renderer01Clear
       Examples.Renderer02Primitives
       Examples.Renderer03Lines

@@ -15,6 +15,9 @@ import Data.List (find)
 import Data.Text (Text)
 
 import Examples.Common (Example (..))
+import Examples.Input03GamepadPolling qualified as GamepadPolling
+import Examples.Input04GamepadEvents qualified as GamepadEvents
+import Examples.Input05GamepadRumble qualified as GamepadRumble
 import Examples.Renderer01Clear qualified as Clear
 import Examples.Renderer02Primitives qualified as Primitives
 import Examples.Renderer03Lines qualified as Lines
@@ -36,7 +39,10 @@ import Examples.Renderer20Blending qualified as Blending
 -- | Every ported example, keyed by the path SDL uses for it.
 examples :: [(Text, Example)]
 examples =
-  [ ("renderer/clear", Clear.example)
+  [ ("input/gamepad-polling", GamepadPolling.example)
+  , ("input/gamepad-events", GamepadEvents.example)
+  , ("input/gamepad-rumble", GamepadRumble.example)
+  , ("renderer/clear", Clear.example)
   , ("renderer/primitives", Primitives.example)
   , ("renderer/lines", Lines.example)
   , ("renderer/points", Points.example)
