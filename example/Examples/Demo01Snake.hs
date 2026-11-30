@@ -17,6 +17,7 @@ module Examples.Demo01Snake
   , step
   ) where
 
+import Control.Monad (when)
 import Data.IORef (IORef, newIORef, readIORef, writeIORef)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
@@ -280,6 +281,3 @@ opposite a b = case (a, b) of
   (DirUp, DirDown) -> True
   (DirDown, DirUp) -> True
   _ -> False
-
-when :: Bool -> IO () -> IO ()
-when condition action = if condition then action else pure ()

@@ -3,6 +3,7 @@
 module Examples.CamInfo (example) where
 
 import Control.Exception (SomeException, try)
+import Control.Monad (when)
 import Data.IORef (IORef, newIORef, readIORef, writeIORef)
 import Data.Text qualified as Text
 import qualified System.IO
@@ -72,6 +73,3 @@ example =
     case cams of
       [] -> fail "no camera"
       (ident : _) -> openCameraWithFormat ident (Size 640 480) rgb888 30
-
-when :: Bool -> IO () -> IO ()
-when condition action = if condition then action else pure ()
