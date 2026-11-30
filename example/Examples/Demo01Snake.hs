@@ -55,6 +55,14 @@ data Cell
     FoodCell
   deriving stock (Eq, Show)
 
+-- | How long the snake is, counted from its body.
+--
+-- Derived rather than stored: a separate counter drifted a step out of step
+-- with the cells whenever the snake ate, which showed up as a wrong "Length"
+-- on screen and a phantom best score.
+snakeLength :: World -> Int
+snakeLength world = length [() | (_, SnakeCell _) <- Map.toList world.cells]
+
 -- | The whole game. Pure, so a step is a function rather than a mutation.
 data World = World
   { cells :: !(Map (Int, Int) Cell)
@@ -68,7 +76,6 @@ data World = World
     -- countdown that food keeps refilling is what let the body grow without
     -- bound.
     pendingGrowth :: !Int
-  , occupied :: !Int
   }
 
 data State = State
@@ -99,8 +106,8 @@ example =
         let advanced = foldl' (\w _ -> step w) current [1 .. steps]
         writeIORef state.world advanced
         writeIORef state.lastStep (previous + steps * stepRateMs)
-        when (advanced.occupied > current.occupied)
-          (readIORef state.best >>= \b -> when (advanced.occupied > b) (writeIORef state.best advanced.occupied))
+        when (snakeLength advanced > snakeLength current)
+          (readIORef state.best >>= \b -> when (snakeLength advanced > b) (writeIORef state.best (snakeLength advanced)))
       latest <- readIORef state.world
       score <- readIORef state.best
       draw env latest score
@@ -115,7 +122,7 @@ draw env world score = do
   -- Every occupied cell becomes one square; the map is the board.
   mapM_ paint (Map.toList world.cells)
   setDrawColor r (rgb 255 255 255)
-  drawDebugText r 8 8 ("Length " <> Text.pack (show world.occupied) <> "   Best " <> Text.pack (show score))
+  drawDebugText r 8 8 ("Length " <> Text.pack (show (snakeLength world)) <> "   Best " <> Text.pack (show score))
  where
   paint ((x, y), cell) = do
     setDrawColor (env.renderer) (colourOf cell)
@@ -135,7 +142,6 @@ initialWorld = foldl' (\w _ -> addFood w) base [1 :: Int .. 4]
       , tailAt = (cx, cy)
       , nextDirection = DirRight
       , pendingGrowth = 0
-      , occupied = 1
       }
   cx = boardWidth `div` 2
   cy = boardHeight `div` 2
@@ -156,7 +162,7 @@ addFood world = case freeCells world.cells of
   -- randomness, only somewhere different each time.
   pick positions =
     let n = length positions
-        index = fromIntegral (world.occupied * 7 + Map.size world.cells * 13) `mod` max 1 n
+        index = fromIntegral (snakeLength world * 7 + Map.size world.cells * 13) `mod` max 1 n
      in if n == 0 then Nothing else Just (positions !! index)
 
 -- | Every cell that is currently empty.
@@ -178,7 +184,7 @@ step world
   moved = advance world
   collided = hitsSelf world (wrap (move world.nextDirection world.headAt))
   ateFood = Map.member moved.headAt world.cells && isFood moved.headAt world
-  grow w = addFood w {pendingGrowth = w.pendingGrowth + 1, occupied = w.occupied + 1}
+  grow w = addFood w {pendingGrowth = w.pendingGrowth + 1}
 
 -- | Will the head land on the body?
 --
@@ -207,22 +213,27 @@ advance world =
     , tailAt = newTail
     , nextDirection = world.nextDirection
     , pendingGrowth = max 0 (world.pendingGrowth - 1)
-    , occupied = world.occupied
     }
  where
   newHead = wrap (move world.nextDirection world.headAt)
+  -- A cell records the direction the snake *leaves* it in, which is only known
+  -- once the head has moved on. Storing the direction it was entered in instead
+  -- makes the tail leave a corner the way the old straight segment came in, so
+  -- turning adds a phantom cell and loses another: the body comes apart.
+  withTurn = Map.insert world.headAt (SnakeCell world.nextDirection) world.cells
   -- Insert the new head, then drop the old tail cell unless the snake is
-  -- growing. Without the delete the body only ever grows and the snake looks
-  -- frozen: the head moves but nothing else does.
-  withHead = Map.insert newHead (SnakeCell world.nextDirection) world.cells
-  newTail = if world.pendingGrowth == 0 then wrap (move (tailDirection world) world.tailAt) else world.tailAt
+  -- growing.
+  withHead = Map.insert newHead (SnakeCell world.nextDirection) withTurn
+  newTail = if world.pendingGrowth == 0 then wrap (move (directionLeaving withTurn world.tailAt) world.tailAt) else world.tailAt
   withTail
     | world.pendingGrowth == 0 = Map.delete world.tailAt withHead
     | otherwise = withHead
 
-tailDirection :: World -> Direction
-tailDirection world = case Map.lookup world.tailAt world.cells of
-  Just (SnakeCell d) -> d
+-- | The direction the snake leaves a cell in, or 'DirRight' for a cell that
+-- holds no snake part (which the caller has already ruled out).
+directionLeaving :: Map (Int, Int) Cell -> (Int, Int) -> Direction
+directionLeaving cells position = case Map.lookup position cells of
+  Just (SnakeCell direction) -> direction
   _ -> DirRight
 
 move :: Direction -> (Int, Int) -> (Int, Int)

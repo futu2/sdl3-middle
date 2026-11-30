@@ -6,6 +6,15 @@ adheres to the [Haskell Package Versioning Policy](https://pvp.haskell.org).
 
 ### Fixed
 
+- Turning the snake used to break its length. Each cell stored the direction it
+  had been *entered* from, so when the tail left a corner it walked out the way
+  the old straight segment came in: the body gained a phantom cell in one place
+  and lost a real one in another. A cell now records the direction the snake
+  *leaves* in, which the head sets when it moves on.
+- The snake's length is now counted from its body instead of kept in a separate
+  `occupied` field. The counter was incremented on eating but the extra cell
+  only appeared on the following step, so the on-screen "Length" and the best
+  score ran one ahead of the snake.
 - The snake demo did not actually play. The body was never trimmed, so the
   snake only grew; the collision check ran against the world *after* the move,
   so the freshly inserted head was always found and the game reset every step;
