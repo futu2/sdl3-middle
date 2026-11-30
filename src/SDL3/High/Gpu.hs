@@ -1222,7 +1222,7 @@ lookAt4 eye@(ex, ey, ez) (tx, ty, tz) (ux, uy, uz) =
     [ sx, sy, sz, 0
     , ux', uy', uz', 0
     , -fx, -fy, -fz, 0
-    , dot s eye, dot u' eye, -dot f eye, 1
+    , -dot s eye, -dot u' eye, dot f eye, 1
     ]
  where
   -- Forward, pointing from the eye at the target.

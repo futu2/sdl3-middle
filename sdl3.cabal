@@ -104,6 +104,7 @@ executable sdl3
       Examples.GpuCompute
       Examples.GpuDepth
       Examples.GpuInfo
+      Examples.GpuOrbit
       Examples.GpuTexture
       Examples.GpuTriangle
       Examples.GpuUniform
