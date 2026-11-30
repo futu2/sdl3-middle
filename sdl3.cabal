@@ -88,6 +88,7 @@ executable sdl3
       Examples
       Examples.Asyncio01LoadBitmaps
       Examples.Audio01SimplePlayback
+      Examples.Audio02SimplePlaybackCallback
       Examples.Audio03LoadWav
       Examples.Audio04MultipleStreams
       Examples.Audio05PlanarData

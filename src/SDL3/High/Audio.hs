@@ -32,6 +32,7 @@ module SDL3.High.Audio
   , Stream
   , withPlaybackStream
   , withPlaybackStreamCallback
+  , openPlaybackStreamCallback
   , openPlaybackStream
   , closeStream
 
@@ -322,3 +323,21 @@ peekSamples spec ptr count = mapM readOne [0 .. count - 1]
       S32 -> (\v -> fromIntegral (v :: Int32) / 2147483648) <$> peek (at :: Ptr Int32)
       S16 -> (\v -> fromIntegral (v :: Int16) / 32768) <$> peek (at :: Ptr Int16)
       U8 -> (\v -> (fromIntegral (v :: Word8) - 128) / 128) <$> peek (at :: Ptr Word8)
+
+-- | Open a callback-fed stream and return it.
+--
+-- The caller owns the callback's lifetime: 'closeStream' releases it. Prefer
+-- 'withPlaybackStreamCallback' when the stream lives inside one scope.
+openPlaybackStreamCallback :: Spec -> (Stream -> Int -> IO ()) -> IO Stream
+openPlaybackStreamCallback spec feed = do
+  raw <- mkFeedWrapper \_userData streamPtr additional _total ->
+    feed (Stream (castPtr streamPtr)) (fromIntegral additional)
+  alloca \specPtr -> do
+    poke specPtr (toAudioSpec spec)
+    streamPtr <-
+      SDL.openAudioDeviceStreamSafe
+        SDL.SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK
+        (constPtr specPtr)
+        (SDL.SDL_AudioStreamCallback (castFunPtr raw))
+        (castPtr nullPtr)
+    Stream <$> checkPtr "SDL_OpenAudioDeviceStream" streamPtr
