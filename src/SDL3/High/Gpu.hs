@@ -51,6 +51,18 @@ module SDL3.High.Gpu
 
     -- * Shader formats
   , ShaderFormat (..)
+  , Shader
+  , ShaderStage (..)
+  , createShader
+  , GraphicsPipeline
+  , PipelineSpec (..)
+  , createGraphicsPipeline
+  , bindPipeline
+  , Buffer
+  , BufferUsage (..)
+  , createBuffer
+  , bindVertexBuffer
+  , drawPrimitives
 
     -- * Escape hatches
   , DeviceHandle
@@ -61,15 +73,19 @@ module SDL3.High.Gpu
 
 import Control.Exception (SomeException, bracket, catch)
 import Data.Bits ((.|.))
+import Data.ByteString (ByteString)
+import Data.ByteString qualified as ByteString
+import Data.ByteString.Unsafe (unsafeUseAsCStringLen)
+import Foreign.Marshal.Utils (copyBytes)
 import Data.Text (Text)
 import Data.Text qualified as Data.Text
 import Data.Word (Word32)
 import Foreign.C.Types (CChar)
 import Foreign.Marshal.Alloc (alloca)
-import Foreign.Ptr (Ptr, nullPtr)
+import Foreign.Ptr (Ptr, castPtr, nullPtr)
 import Foreign.Storable (peek, poke)
 
-import SDL3.High.Internal (check, checkPtr, constPtr, peekTextConst)
+import SDL3.High.Internal (check, checkPtr, constPtr, peekTextConst, withText)
 import SDL3.High.Window (Window, windowHandle)
 import SDL3.Sys.Gpu qualified as SDL
 import SDL3.Sys.Pixels qualified as SDL.Pixels
@@ -294,3 +310,258 @@ pokeColorTargetInfo ptr target = do
 
 tryAny :: IO a -> IO (Either SomeException a)
 tryAny action = catch (Right <$> action) (pure . Left)
+
+-- | A compiled shader module.
+newtype Shader = Shader (Ptr SDL.SDL_GPUShader)
+
+-- | Which stage a shader runs in.
+-- | Which stage a shader runs in.
+--
+-- The bindings only expose the two graphics stages; compute passes would need
+-- SDL_GPU_SHADERSTAGE_COMPUTE, which this version of the bindings does not
+-- publish.
+data ShaderStage
+  = VertexStage
+  | FragmentStage
+  deriving stock (Eq, Ord, Show, Enum, Bounded)
+
+stageValue :: ShaderStage -> SDL.SDL_GPUShaderStage
+stageValue stage = case stage of
+  VertexStage -> SDL.SDL_GPU_SHADERSTAGE_VERTEX
+  FragmentStage -> SDL.SDL_GPU_SHADERSTAGE_FRAGMENT
+
+-- | Compile a SPIR-V module into a shader.
+--
+-- @entrypoint@ is the name of the GLSL function to run, usually @"main"@. The
+-- byte string is copied into a C buffer for the duration of the call; SDL keeps
+-- its own compiled copy afterwards.
+createShader :: Device -> ShaderStage -> ByteString -> Int -> Int -> IO Shader
+createShader (Device device) stage code samplers uniforms =
+  withText "main" \entrypoint ->
+    unsafeUseAsCStringLen code \(codePtr, codeLen) ->
+      alloca \infoPtr -> do
+        poke infoPtr
+          SDL.SDL_GPUShaderCreateInfo
+            { SDL.code_size = fromIntegral codeLen
+            , SDL.code = constPtr (castPtr codePtr)
+            , SDL.entrypoint = constPtr entrypoint
+            , SDL.format = SDL.SDL_GPU_SHADERFORMAT_SPIRV
+            , SDL.stage = stageValue stage
+            , SDL.num_samplers = fromIntegral samplers
+            , SDL.num_storage_textures = 0
+            , SDL.num_storage_buffers = 0
+            , SDL.num_uniform_buffers = fromIntegral uniforms
+            , SDL.props = 0
+            }
+        Shader <$> (SDL.createGPUShaderSafe device (constPtr infoPtr) >>= checkPtr "SDL_CreateGPUShader")
+
+-- | A compiled graphics pipeline: the fixed-function state a draw uses.
+newtype GraphicsPipeline = GraphicsPipeline (Ptr SDL.SDL_GPUGraphicsPipeline)
+
+-- | What a pipeline needs to know about the geometry it will draw.
+data PipelineSpec = PipelineSpec
+  { vertexShader :: !Shader
+  , fragmentShader :: !Shader
+  , -- | Bytes per vertex, e.g. 12 for tightly packed @vec3@ positions.
+    vertexStride :: !Int
+  , -- | The swap chain format this pipeline renders into.
+    targetFormat :: !SDL.SDL_GPUTextureFormat
+  }
+
+-- | Build a graphics pipeline for a triangle list with one vertex attribute.
+--
+-- This is the smallest useful pipeline: a @vec3@ position per vertex, no
+-- depth buffer, no blending, no culling. Anything more is a matter of filling
+-- in the same structures.
+createGraphicsPipeline :: Device -> PipelineSpec -> IO GraphicsPipeline
+createGraphicsPipeline (Device device) spec =
+  alloca \targetDescPtr ->
+    alloca \bufferDescPtr ->
+    alloca \attributePtr ->
+    alloca \infoPtr -> do
+      -- One colour target, no blending.
+      poke targetDescPtr
+        SDL.SDL_GPUColorTargetDescription
+          { SDL.format = spec.targetFormat
+          , SDL.blend_state = noBlend
+          }
+      -- One vertex buffer holding tightly packed vec3 positions.
+      poke bufferDescPtr
+        SDL.SDL_GPUVertexBufferDescription
+          { SDL.slot = 0
+          , SDL.pitch = fromIntegral spec.vertexStride
+          , SDL.input_rate = SDL.SDL_GPU_VERTEXINPUTRATE_VERTEX
+          , SDL.instance_step_rate = 0
+          }
+      poke attributePtr
+        SDL.SDL_GPUVertexAttribute
+          { SDL.location = 0
+          , SDL.buffer_slot = 0
+          , SDL.format = SDL.SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3
+          , SDL.offset = 0
+          }
+      poke infoPtr
+        SDL.SDL_GPUGraphicsPipelineCreateInfo
+          { SDL.vertex_shader = unShader spec.vertexShader
+          , SDL.fragment_shader = unShader spec.fragmentShader
+          , SDL.vertex_input_state =
+              SDL.SDL_GPUVertexInputState
+                { SDL.vertex_buffer_descriptions = constPtr bufferDescPtr
+                , SDL.num_vertex_buffers = 1
+                , SDL.vertex_attributes = constPtr attributePtr
+                , SDL.num_vertex_attributes = 1
+                }
+          , SDL.primitive_type = SDL.SDL_GPU_PRIMITIVETYPE_TRIANGLELIST
+          , SDL.rasterizer_state =
+              SDL.SDL_GPURasterizerState
+                { SDL.fill_mode = SDL.SDL_GPU_FILLMODE_FILL
+                , SDL.cull_mode = SDL.SDL_GPU_CULLMODE_NONE
+                , SDL.front_face = SDL.SDL_GPU_FRONTFACE_COUNTER_CLOCKWISE
+                , SDL.depth_bias_constant_factor = 0
+                , SDL.depth_bias_clamp = 0
+                , SDL.depth_bias_slope_factor = 0
+                , SDL.enable_depth_bias = 0
+                , SDL.enable_depth_clip = 0
+                , SDL.padding1 = 0
+                , SDL.padding2 = 0
+                }
+          , SDL.multisample_state =
+              SDL.SDL_GPUMultisampleState
+                { SDL.sample_count = SDL.SDL_GPU_SAMPLECOUNT_1
+                , SDL.sample_mask = 0
+                , SDL.enable_mask = 0
+                , SDL.enable_alpha_to_coverage = 0
+                , SDL.padding2 = 0
+                , SDL.padding3 = 0
+                }
+          , SDL.depth_stencil_state =
+              SDL.SDL_GPUDepthStencilState
+                { SDL.compare_op = SDL.SDL_GPU_COMPAREOP_LESS
+                , SDL.back_stencil_state = noStencil
+                , SDL.front_stencil_state = noStencil
+                , SDL.compare_mask = 0
+                , SDL.write_mask = 0
+                , SDL.enable_depth_test = 0
+                , SDL.enable_depth_write = 0
+                , SDL.enable_stencil_test = 0
+                , SDL.padding1 = 0
+                , SDL.padding2 = 0
+                , SDL.padding3 = 0
+                }
+          , SDL.target_info =
+              SDL.SDL_GPUGraphicsPipelineTargetInfo
+                { SDL.color_target_descriptions = constPtr targetDescPtr
+                , SDL.num_color_targets = 1
+                , SDL.depth_stencil_format = SDL.SDL_GPU_TEXTUREFORMAT_D16_UNORM
+                , SDL.has_depth_stencil_target = 0
+                , SDL.padding1 = 0
+                , SDL.padding2 = 0
+                , SDL.padding3 = 0
+                }
+          , SDL.props = 0
+          }
+      GraphicsPipeline <$> (SDL.createGPUGraphicsPipelineSafe device (constPtr infoPtr) >>= checkPtr "SDL_CreateGPUGraphicsPipeline")
+
+-- | Bind a pipeline for the following draws.
+bindPipeline :: RenderPass -> GraphicsPipeline -> IO ()
+bindPipeline (RenderPass pass) (GraphicsPipeline pipeline) =
+  SDL.bindGPUGraphicsPipelineSafe pass pipeline
+
+unShader :: Shader -> Ptr SDL.SDL_GPUShader
+unShader (Shader ptr) = ptr
+
+noBlend :: SDL.SDL_GPUColorTargetBlendState
+noBlend =
+  SDL.SDL_GPUColorTargetBlendState
+    { SDL.src_color_blendfactor = SDL.SDL_GPU_BLENDFACTOR_ONE
+    , SDL.dst_color_blendfactor = SDL.SDL_GPU_BLENDFACTOR_ZERO
+    , SDL.color_blend_op = SDL.SDL_GPU_BLENDOP_ADD
+    , SDL.src_alpha_blendfactor = SDL.SDL_GPU_BLENDFACTOR_ONE
+    , SDL.dst_alpha_blendfactor = SDL.SDL_GPU_BLENDFACTOR_ZERO
+    , SDL.alpha_blend_op = SDL.SDL_GPU_BLENDOP_ADD
+    , SDL.color_write_mask = 0xF
+    , SDL.enable_blend = 0
+    , SDL.enable_color_write_mask = 0
+    , SDL.padding1 = 0
+    , SDL.padding2 = 0
+    }
+
+noStencil :: SDL.SDL_GPUStencilOpState
+noStencil =
+  SDL.SDL_GPUStencilOpState
+    { SDL.fail_op = SDL.SDL_GPU_STENCILOP_KEEP
+    , SDL.pass_op = SDL.SDL_GPU_STENCILOP_KEEP
+    , SDL.depth_fail_op = SDL.SDL_GPU_STENCILOP_KEEP
+    , SDL.compare_op = SDL.SDL_GPU_COMPAREOP_ALWAYS
+    }
+
+-- | A buffer living in GPU memory.
+newtype Buffer = Buffer (Ptr SDL.SDL_GPUBuffer)
+
+-- | How a buffer will be used.
+data BufferUsage
+  = -- | Vertex data for draws.
+    VertexBuffer
+  | -- | Index data for draws.
+    IndexBuffer
+  deriving stock (Eq, Ord, Show, Enum, Bounded)
+
+usageValue :: BufferUsage -> SDL.SDL_GPUBufferUsageFlags
+usageValue usage = case usage of
+  VertexBuffer -> SDL.SDL_GPU_BUFFERUSAGE_VERTEX
+  IndexBuffer -> SDL.SDL_GPU_BUFFERUSAGE_INDEX
+
+-- | Allocate a GPU buffer and fill it from CPU memory.
+--
+-- The upload maps a transfer buffer, copies the bytes into it, unmaps it, and
+-- runs a copy pass. This is a one-shot upload; a program that streams vertices
+-- every frame would keep the transfer buffer around instead.
+createBuffer :: Device -> BufferUsage -> Int -> ByteString -> IO Buffer
+createBuffer (Device device) usage size contents =
+  unsafeUseAsCStringLen contents \(dataPtr, _) ->
+    alloca \bufferInfoPtr ->
+      alloca \transferInfoPtr -> do
+        poke bufferInfoPtr
+          SDL.SDL_GPUBufferCreateInfo
+            { SDL.usage = usageValue usage
+            , SDL.size = fromIntegral size
+            , SDL.props = 0
+            }
+        buffer <- SDL.createGPUBufferSafe device (constPtr bufferInfoPtr) >>= checkPtr "SDL_CreateGPUBuffer"
+        poke transferInfoPtr
+          SDL.SDL_GPUTransferBufferCreateInfo
+            { SDL.usage = SDL.SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD
+            , SDL.size = fromIntegral size
+            , SDL.props = 0
+            }
+        transfer <- SDL.createGPUTransferBufferSafe device (constPtr transferInfoPtr) >>= checkPtr "SDL_CreateGPUTransferBuffer"
+        -- Map, copy, unmap: the only way to get bytes into a transfer buffer.
+        mapped <- SDL.mapGPUTransferBufferSafe device transfer False
+        _ <- checkPtr "SDL_MapGPUTransferBuffer" mapped
+        ByteString.useAsCStringLen contents \(src, len) ->
+          copyBytes (castPtr mapped) (castPtr src) len
+        SDL.unmapGPUTransferBufferSafe device transfer
+        -- A copy pass moves the bytes from the transfer buffer to the GPU one.
+        command <- acquireCommandBuffer (Device device)
+        copyPass <- SDL.beginGPUCopyPassSafe (commandBufferHandle command)
+        alloca \locationPtr ->
+          alloca \regionPtr -> do
+            poke locationPtr (SDL.SDL_GPUTransferBufferLocation transfer 0)
+            poke regionPtr (SDL.SDL_GPUBufferRegion buffer 0 (fromIntegral size))
+            SDL.uploadToGPUBufferSafe copyPass (constPtr locationPtr) (constPtr regionPtr) False
+        SDL.endGPUCopyPassSafe copyPass
+        submitCommandBuffer command
+        SDL.releaseGPUTransferBufferSafe device transfer
+        pure (Buffer buffer)
+
+-- | Draw triangles from a bound vertex buffer.
+drawPrimitives :: RenderPass -> Int -> Int -> IO ()
+drawPrimitives (RenderPass pass) first count =
+  SDL.drawGPUPrimitivesSafe pass (fromIntegral first) (fromIntegral count) 0 0
+
+-- | Bind a vertex buffer for the following draws.
+bindVertexBuffer :: RenderPass -> Buffer -> IO ()
+bindVertexBuffer (RenderPass pass) (Buffer buffer) =
+  alloca \bindingPtr -> do
+    poke bindingPtr (SDL.SDL_GPUBufferBinding buffer 0)
+    SDL.bindGPUVertexBuffersSafe pass 0 (constPtr bindingPtr) 1

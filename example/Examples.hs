@@ -22,6 +22,7 @@ import Examples.Demo02Woodeneye qualified as DemoWoodeneye
 import Examples.Demo03InfiniteMonkeys qualified as DemoMonkeys
 import Examples.Demo04Bytepusher qualified as DemoBytepusher
 import Examples.GpuInfo qualified as GpuInfo
+import Examples.GpuTriangle qualified as GpuTriangle
 import Examples.Demo01Snake qualified as DemoSnake
 import Examples.Audio01SimplePlayback qualified as AudioSimplePlayback
 import Examples.Audio02SimplePlaybackCallback qualified as AudioCallback
@@ -63,6 +64,7 @@ examples =
   [ ("cam-info", CamInfo.example)
   , ("camera/read-and-draw", CameraReadAndDraw.example)
   , ("gpu-info", GpuInfo.example)
+  , ("gpu-triangle", GpuTriangle.example)
   , ("demo/woodeneye-008", DemoWoodeneye.example)
   , ("demo/infinite-monkeys", DemoMonkeys.example)
   , ("demo/bytepusher", DemoBytepusher.example)
