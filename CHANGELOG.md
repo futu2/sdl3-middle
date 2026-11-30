@@ -24,6 +24,13 @@ adheres to the [Haskell Package Versioning Policy](https://pvp.haskell.org).
 
 ### Added
 
+- New `SDL3.High.Audio` module: `Spec` describes a stream's format,
+  `withPlaybackStream`/`openPlaybackStream` open one against the default
+  device, `queueSamples` appends float samples without blocking, and
+  `pauseStream`/`resumeStream`/`setStreamGain`/`queuedSamples` cover playback
+  control. `loadWav` decodes a WAV file into float samples.
+- Ported `examples/audio/01-simple-playback`.
+
 - New `SDL3.High.Storage` module: `withUserStorage` brackets the platform's
   per-application data directory, `prefPath` gives the same location as a
   plain path, and `readStorageFile`/`writeStorageFile`/`fileSize`/

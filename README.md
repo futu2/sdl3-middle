@@ -78,6 +78,7 @@ construction side, because the config's type is known from `withWindow`.
 | `SDL3.High.Joystick` | raw devices: axes, buttons and hats by index |
 | `SDL3.High.Key` | `Key`, pattern synonyms for all 249 named keys |
 | `SDL3.High.App` | `runApp`, `runFrames`, frame pacing, cooperative quit |
+| `SDL3.High.Audio` | playback streams, queued samples, WAV loading |
 | `SDL3.High.Clipboard` | clipboard and primary selection, text and MIME types |
 | `SDL3.High.Dialog` | native open/save/folder pickers, blocking or async |
 | `SDL3.High.Power` | battery state and charge level |
@@ -229,6 +230,31 @@ and are worth knowing about if you extend this module:
   call. They are marshalled inside the `withText` scopes that enclose it.
 * SDL answers with a NULL-terminated array of C strings, not a count, so the
   reader walks it until the terminator.
+
+
+## Audio
+
+`SDL3.High.Audio` is built around streams: you describe audio in whatever
+format is convenient, and SDL converts it to whatever the hardware wants.
+
+```haskell
+withPlaybackStream defaultSpec {frequency = 8000} \stream -> do
+  resumeStream stream          -- devices start paused
+  queueSamples stream (sineWave 440 8000 512)
+  -- top the buffer up again whenever it drains
+```
+
+Samples are `Float` in `[-1, 1]` regardless of the device format, because that
+is what makes mixing arithmetic simple. 'queueSamples' appends to SDL's buffer
+and returns immediately, so the usual pattern is to top the buffer up once per
+frame rather than from an audio callback — far easier to get right, and enough
+for most games.
+
+The stream is a bracket: leave 'withPlaybackStream' and the device is closed.
+
+**Not wrapped yet:** the callback-based API (`withPlaybackStreamCallback`) and
+planar data. Buffer-topping covers the common cases; sample-accurate synthesis
+would need the callback, which is the next thing to add.
 
 
 ## Rendering
@@ -408,6 +434,7 @@ The ported set:
 | `misc/locale` | choosing a language from the user's preferences |
 | `misc/dialog` | a native file picker |
 | `storage/user` | saving to the user data directory off the main thread |
+| `audio/simple-playback` | generating and queueing a sine wave |
 | `input/joystick-polling` | raw axes, buttons and hats by index |
 | `input/joystick-events` | the same, event-driven, with hotplug |
 | `input/gamepad-polling` | the polling input style, drawing live pad state |
