@@ -24,6 +24,16 @@ adheres to the [Haskell Package Versioning Policy](https://pvp.haskell.org).
 
 ### Added
 
+- New `SDL3.High.Joystick` module: raw devices addressed by index, for
+  hardware that is not a gamepad. `JoystickId`, `withJoystick`,
+  `joystickAxes`/`joystickButtons`/`joystickHats` for the device's shape,
+  `getAxisAt`/`getButtonAt`/`getHatAt` for readings, and a `Hat` type so
+  diagonals are values instead of bitmasks.
+- `Events` gained `JoystickAdded`, `JoystickRemoved`, `JoystickButtonEvent`,
+  `JoystickAxisEvent` and `JoystickHatEvent`.
+- Ported `examples/input/01-joystick-polling` and `02-joystick-events`,
+  completing all five `examples/input/` programs.
+
 - `App` gained `appSubsystems`, so an application can request audio, gamepad
   or joystick support; previously the loop always brought up only video and
   events, which made `runApp` unusable for anything that reads a controller.

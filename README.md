@@ -75,6 +75,7 @@ construction side, because the config's type is known from `withWindow`.
 | `SDL3.High.Window` | `Window`, `WindowConfig`, flags, size/position, fullscreen |
 | `SDL3.High.Render` | `Renderer`, drawing primitives, clipping, VSync, pixel readback |
 | `SDL3.High.Events` | `Event`, polling, touch, drag-and-drop, text editing |
+| `SDL3.High.Joystick` | raw devices: axes, buttons and hats by index |
 | `SDL3.High.Key` | `Key`, pattern synonyms for all 249 named keys |
 | `SDL3.High.App` | `runApp`, `runFrames`, frame pacing, cooperative quit |
 | `SDL3.High.Color` | `Color`, `FColor`, a named palette, pixel formats |
@@ -158,6 +159,40 @@ withGamepad ident \pad -> do
 
 `getAxis` returns `Float` rather than SDL's integer, because a deadzone and a
 response curve almost always follow it.
+
+
+## Joysticks
+
+`SDL3.High.Joystick` is the layer under `SDL3.High.Gamepad`, and they are
+different views of the same open device — not competing APIs.
+
+Use the gamepad layer when the device is a gamepad: it can tell you
+`ButtonSouth` and `AxisLeftX`, and the same code works on an Xbox pad and a
+DualShock. Use the joystick layer when the device is *not* one — a flight
+stick, a wheel, a drum kit, a custom controller — or when you need to name
+whatever the user actually pressed, as a key-binding screen does.
+
+Nothing in the joystick layer assumes a layout, so everything is addressed by
+index and the device reports how many indices exist:
+
+```haskell
+withJoystick ident \stick -> do
+  count <- joystickAxes stick        -- how many axes this device has
+  value <- getAxisAt stick 0         -- [-1, 1]
+  held  <- getButtonAt stick 3
+  hat   <- getHatAt stick 0
+```
+
+Hats get a real type rather than SDL's bitmask, so the diagonals are values
+and "centred" is distinct from "no hat":
+
+```haskell
+data Hat = HatCentred | HatNorth | HatNorthEast | ... | HatInvalid
+hatDirection HatNorthWest   -- (-1, -1)
+```
+
+Out-of-range indices read as centred or released instead of throwing, because
+a device can be unplugged between asking its size and reading it.
 
 
 ## Rendering
@@ -301,8 +336,8 @@ What the loop gives you, without the boilerplate:
 
 ## Ported SDL3 examples
 
-Every example in SDL's own `examples/renderer/` directory, and the three
-gamepad ones from `examples/input/`, have been ported as a
+Every example in SDL's own `examples/renderer/` directory and all five from
+`examples/input/` have been ported as a
 module under `example/Examples/`, and they share one executable:
 
 ```sh
@@ -331,6 +366,8 @@ The ported set:
 | `renderer/debug-text` | SDL's built-in 8x8 debug font |
 | `renderer/affine-textures` | a rotating 3D cube via affine texture mapping |
 | `renderer/blending` | the blend modes side by side |
+| `input/joystick-polling` | raw axes, buttons and hats by index |
+| `input/joystick-events` | the same, event-driven, with hotplug |
 | `input/gamepad-polling` | the polling input style, drawing live pad state |
 | `input/gamepad-events` | the event-driven style, with hotplug |
 | `input/gamepad-rumble` | button-driven rumble |
