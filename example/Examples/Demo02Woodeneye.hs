@@ -17,7 +17,6 @@ import Data.IORef (IORef, newIORef, readIORef, writeIORef)
 import Data.Word (Word64)
 
 import Examples.Common qualified as C
-import Examples.Common (AppEnv (..))
 
 import SDL3.High
 import SDL3.High.Time qualified as Time
@@ -105,8 +104,8 @@ example =
       current <- readIORef state.player
       let moved = integrate (min 0.05 dt) current
       writeIORef state.player moved
-      size <- getOutputSize env.renderer
-      drawWorld env.renderer size moved
+      outputSize <- getOutputSize env.renderer
+      drawWorld env.renderer outputSize moved
 -- | Move the player from one frame to the next.
 integrate :: Double -> Player -> Player
 integrate dt p =

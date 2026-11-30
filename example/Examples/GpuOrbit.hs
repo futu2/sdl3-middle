@@ -18,7 +18,6 @@ import Data.ByteString.Lazy qualified as Lazy
 import Data.IORef (IORef, newIORef, readIORef, writeIORef)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Data.Word (Word32)
 import qualified System.IO
 
 import Examples.Common qualified as C
@@ -132,7 +131,7 @@ runSimulation = do
       brightest = if null reds then 0 else maximum reds
   pure . Text.intercalate "\nGPU: " $
     [ "first asteroid after one step = " <> Text.pack (show computed)
-    , "drew " <> Text.pack (show lit) <> " lit pixels of " <> Text.pack (show (256 * 256))
+    , "drew " <> Text.pack (show lit) <> " lit pixels of " <> Text.pack (show (256 * 256 :: Int))
         <> ", brightest red = " <> Text.pack (show brightest)
     ]
 

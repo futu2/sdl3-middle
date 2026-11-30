@@ -90,7 +90,7 @@ example =
                 Right () -> do
                   System.IO.hPutStrLn System.IO.stderr "GPU: wrote gpu-triangle.bmp"
                   writeIORef state.saved True
-        _ -> pure ()
+        _ -> System.IO.hPutStrLn System.IO.stderr ("GPU: " <> Text.unpack state.status)
 
 buildScene :: IORef (Maybe Gpu.GraphicsPipeline) -> IO (Gpu.Device, Gpu.Shader, Gpu.Shader, Gpu.Buffer, Gpu.GpuTexture)
 buildScene _ = do

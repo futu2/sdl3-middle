@@ -78,7 +78,7 @@ example =
                 Right () -> do
                   System.IO.hPutStrLn System.IO.stderr "GPU: wrote gpu-texture.ppm"
                   writeIORef state.saved True
-        _ -> pure ()
+        _ -> System.IO.hPutStrLn System.IO.stderr ("GPU: " <> Text.unpack state.status)
 
 build :: IORef (Maybe Gpu.GraphicsPipeline) -> IO (Gpu.Device, Resources)
 build _ = do

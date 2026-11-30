@@ -11,14 +11,12 @@
 module Examples.Demo01Snake (example) where
 
 import Data.IORef (IORef, newIORef, readIORef, writeIORef)
-import Data.List (foldl')
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Text qualified as Text
 import Data.Word (Word64)
 
 import Examples.Common qualified as C
-import Examples.Common (AppEnv (..))
 
 import SDL3.High
 import SDL3.High.Time qualified as Time

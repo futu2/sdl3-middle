@@ -67,7 +67,7 @@ import Foreign.Marshal.Array (allocaArray)
 import Foreign.Ptr (FunPtr, Ptr, castFunPtr, castPtr, freeHaskellFunPtr, nullFunPtr, nullPtr, plusPtr)
 import Foreign.Storable (peek, poke, pokeElemOff)
 
-import SDL3.High.Internal (check, checkPtr, constPtr, PtrConst (..), withText)
+import SDL3.High.Internal (check, checkPtr, constPtr, withText)
 import SDL3.Sys.Audio qualified as SDL
 
 -- | The raw SDL stream type.
@@ -217,23 +217,26 @@ queuePlanarSamples (Stream ptr) channels
   | null channels = pure ()
   | any null channels = pure ()
   | otherwise =
-      withChannelBuffers channels \arrayPtr channelCount frameCount _ ->
+      withChannelBuffers channels \arrayPtr channelCount frameTotal _cycle ->
         SDL.putAudioStreamPlanarDataSafe
           ptr
           (constPtr (castPtr arrayPtr))
           (fromIntegral channelCount)
-          (fromIntegral frameCount)
+          (fromIntegral frameTotal)
           >>= check "SDL_PutAudioStreamPlanarData"
 
 -- | Allocate one buffer per channel, fill them, and hand the array to the
 -- callback. The buffers and the array live for the duration of the call.
 withChannelBuffers :: [[Float]] -> (Ptr (Ptr ()) -> Int -> Int -> [Ptr Float] -> IO a) -> IO a
-withChannelBuffers channels action =
-  allocaArray (max 1 (length channels)) \arrayPtr -> do
-    buffers <- mapM allocateChannel channels
+withChannelBuffers channelLists action =
+  allocaArray (max 1 (length channelLists)) \arrayPtr -> do
+    buffers <- mapM allocateChannel channelLists
     mapM_ (\(i, b) -> pokeElemOff arrayPtr i (castPtr b)) (zip [0 :: Int ..] buffers)
-    let frames = length (head channels)
-    action arrayPtr (length channels) frames buffers
+    let frames = case channelLists of
+          (first : _) -> length first
+          -- Unreachable: the guard above returns for any empty channel.
+          [] -> 0
+    action arrayPtr (length channelLists) frames buffers
  where
   allocateChannel values = do
     buffer <- mallocBytes (length values * 4) :: IO (Ptr Float)

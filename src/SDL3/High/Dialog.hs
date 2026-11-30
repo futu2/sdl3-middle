@@ -42,13 +42,12 @@ import Control.Exception (bracket)
 import Data.Int (Int32)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Foreign.C.String (CString, peekCString)
-import Foreign.Marshal.Alloc (alloca)
+import Foreign.C.String (peekCString)
 import Foreign.Marshal.Array (allocaArray)
 import Foreign.Ptr (FunPtr, Ptr, castFunPtr, castPtr, freeHaskellFunPtr, nullPtr)
 import Data.Void (Void)
 import Foreign.C.Types (CChar)
-import Foreign.Storable (poke, peekElemOff, pokeElemOff)
+import Foreign.Storable (peekElemOff, pokeElemOff)
 
 import SDL3.High.Internal (constPtr, PtrConst, withText)
 import SDL3.Sys.Dialog qualified as SDL
