@@ -9,20 +9,21 @@ module Examples.Common
   ( Env (..)
   , Example (..)
   , mkExample
+  , mkExampleWith
   , isQuitEvent
   , isEscape
   , checkerPixels
   , checkerTexture
   , rgbF
+  , oscillatingScale
   ) where
 
-import Data.IORef (IORef, newIORef, readIORef)
+import Data.IORef (IORef, newIORef, readIORef, writeIORef)
 import Data.Text (Text)
-import Data.Word (Word32)
+import Data.Word (Word32, Word64)
 import Foreign.Marshal.Alloc (mallocBytes)
 import Foreign.Ptr (Ptr, castPtr)
 import Foreign.Storable (pokeElemOff)
-import Prelude hiding (init, quit)
 
 import SDL3.High
 import SDL3.High.Time qualified as Time
@@ -54,46 +55,71 @@ mkExample
   -> (Env -> state -> Event -> IO ())
   -> (Env -> state -> IO ())
   -> Example
-mkExample exampleTitle exampleSize appInit appEvent appFrame =
+mkExample title size onInit onEvent onFrame =
+  mkExampleWith
+    title
+    size
+    onInit
+    (\env state event -> onEvent env state event >> pure state)
+    (\env state -> onFrame env state >> pure state)
+
+-- | Like 'mkExample', but both callbacks may return a new state.
+mkExampleWith
+  :: Text
+  -> Size
+  -> (Env -> IO state)
+  -> (Env -> state -> Event -> IO state)
+  -> (Env -> state -> IO state)
+  -> Example
+mkExampleWith title size onInit onEvent onFrame =
   Example
-    { exampleTitle
-    , exampleSize
+    { exampleTitle = title
+    , exampleSize = size
     , exampleRun = withSdl [Video, Events] do
         setAppMetadata
           AppMetadata
-            { appName = exampleTitle
+            { appName = title
             , appVersion = "1.0"
-            , appIdentifier = "com.example." <> exampleTitle
+            , appIdentifier = "com.example." <> title
             }
         withWindow
           defaultWindowConfig
-            { cfgTitle = exampleTitle
-            , cfgSize = exampleSize
+            { cfgTitle = title
+            , cfgSize = size
             , cfgFlags = flagResizable
             }
           \window ->
             withRenderer window \renderer -> do
-              setLogicalSize renderer exampleSize
+              setLogicalSize renderer size
               quitRef <- newIORef False
               version <- getVersion
               let env = Env {envWindow = window, envRenderer = renderer, envVersion = version, envQuit = quitRef}
-              state <- appInit env
-              loop env state appEvent appFrame
+              initial <- onInit env
+              stateRef <- newIORef initial
+              loop env stateRef
     }
  where
-  loop env state onEvent onFrame = do
+  loop env stateRef = do
     frameStart <- Time.now
     events <- pollEvents
-    mapM_ (onEvent env state) events
+    state <- readIORef stateRef
+    state' <- foldEvents env onEvent state events
+    writeIORef stateRef state'
     stop <- readIORef (envQuit env)
     if stop || any isQuitEvent events
       then pure ()
       else do
-        onFrame env state
+        next <- onFrame env state'
+        writeIORef stateRef next
         present (envRenderer env)
         elapsed <- Time.nanosSince frameStart
         Time.limitFrameRate 60 elapsed
-        loop env state onEvent onFrame
+        loop env stateRef
+
+  foldEvents _ _ st [] = pure st
+  foldEvents env onEvent st (event : rest) = do
+    st' <- onEvent env st event
+    foldEvents env onEvent st' rest
 
 -- | Should the example stop? Both the window close button and @Esc@ count.
 isQuitEvent :: Event -> Bool
@@ -105,6 +131,17 @@ isEscape :: Event -> Bool
 isEscape (KeyDown k) = isKey k ScancodeEscape
 isEscape _ = False
 
+-- | The scale factor the C examples compute for a "grow and shrink over a few
+-- seconds" animation.
+--
+-- Returns a value in @[-1, 1]@ that ramps up over one second and back down
+-- over the next, repeating every two seconds.
+oscillatingScale :: Word64 -> Float
+oscillatingScale ms =
+  (fromIntegral ((fromIntegral (ms `mod` 1000) :: Int) - 500) / 500) * direction
+ where
+  direction = if ms `mod` 2000 >= 1000 then 1 else -1
+
 -- | A float colour from 0-255 components.
 rgbF :: Int -> Int -> Int -> FColor
 rgbF r g b = toFColor (rgb (fromIntegral r) (fromIntegral g) (fromIntegral b))
@@ -115,8 +152,7 @@ rgbF r g b = toFColor (rgb (fromIntegral r) (fromIntegral g) (fromIntegral b))
 -- not include SDL_image, so examples that need an image generate one.
 checkerPixels :: Int -> Int -> Int -> IO (Ptr Word32)
 checkerPixels width height cell = do
-  let bytes = max 1 (width * height * 4)
-  buf <- mallocBytes bytes
+  buf <- mallocBytes (max 1 (width * height * 4)) :: IO (Ptr Word32)
   mapM_ (write buf) [0 .. width * height - 1]
   pure (castPtr buf)
  where
@@ -125,7 +161,7 @@ checkerPixels width height cell = do
         y = i `div` width
         on = ((x `div` cell) + (y `div` cell)) `mod` 2 == 0
         c = if on then 0xFFFFFFFF else 0xFF3F6FA8
-    pokeElemOff (buf :: Ptr Word32) i c
+    pokeElemOff buf i c
 
 -- | Build a texture holding a checkerboard.
 checkerTexture :: Renderer -> Int -> Int -> IO Texture

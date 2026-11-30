@@ -70,6 +70,21 @@ executable sdl3
       Examples.Common
       Examples.Renderer01Clear
       Examples.Renderer02Primitives
+      Examples.Renderer03Lines
+      Examples.Renderer04Points
+      Examples.Renderer05Rectangles
+      Examples.Renderer06Textures
+      Examples.Renderer07StreamingTextures
+      Examples.Renderer08RotatingTextures
+      Examples.Renderer09ScalingTextures
+      Examples.Renderer10Geometry
+      Examples.Renderer11ColorMods
+      Examples.Renderer14Viewport
+      Examples.Renderer15ClipRect
+      Examples.Renderer17ReadPixels
+      Examples.Renderer18DebugText
+      Examples.Renderer19AffineTextures
+      Examples.Renderer20Blending
       Paths_sdl3
   autogen-modules:
       Paths_sdl3

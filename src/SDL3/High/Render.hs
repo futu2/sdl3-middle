@@ -48,6 +48,9 @@ module SDL3.High.Render
   , BlendMode (..)
   , setBlendMode
 
+    -- * Scale
+  , setRenderScale
+
     -- * Logical presentation
   , setLogicalSize
   , disableLogicalSize
@@ -69,6 +72,11 @@ module SDL3.High.Render
   , drawTexture
   , drawTextureAt
   , drawTextureEx
+  , drawTextureRotated
+  , drawTextureAffine
+  , FlipMode (..)
+  , Vertex (..)
+  , drawGeometry
   , TextureAccess (..)
   , setTextureBlendMode
   , setTextureColorMod
@@ -103,9 +111,10 @@ import Foreign.Ptr (Ptr, castPtr, nullPtr)
 import Foreign.Storable (peek, poke, pokeElemOff)
 
 import Data.Text (Text)
-import SDL3.High.Color (Color (..), PixelFormat (..))
+import SDL3.High.Color (Color (..), FColor, PixelFormat (..), toSDLFColor)
 import SDL3.High.Geometry
-  ( FRect
+  ( FPoint (..)
+  , FRect
   , Rect
   , Size (..)
   , fromSDLRect
@@ -357,6 +366,98 @@ setTextureAlphaMod :: Texture -> Float -> IO ()
 setTextureAlphaMod (Texture ptr) a =
   SDL.setTextureAlphaModFloatSafe ptr a >>= check "SDL_SetTextureAlphaModFloat"
 
+-- | How to mirror a texture when drawing it rotated.
+data FlipMode
+  = FlipNone
+  | FlipHorizontal
+  | FlipVertical
+  | FlipBoth
+  deriving stock (Eq, Ord, Show, Enum, Bounded)
+
+flipModeValue :: FlipMode -> SDL.Surface.SDL_FlipMode
+flipModeValue mode = case mode of
+  FlipNone -> SDL.Surface.SDL_FLIP_NONE
+  FlipHorizontal -> SDL.Surface.SDL_FLIP_HORIZONTAL
+  FlipVertical -> SDL.Surface.SDL_FLIP_VERTICAL
+  FlipBoth -> SDL.Surface.SDL_FLIP_HORIZONTAL_AND_VERTICAL
+
+-- | Draw a texture rotated by an angle in degrees around a point.
+--
+-- 'Nothing' for the centre means the texture's own centre. The rotation point
+-- is in the texture's coordinate space, matching C.
+drawTextureRotated
+  :: Renderer
+  -> Texture
+  -> Maybe FRect
+  -> FRect
+  -> Double
+  -> Maybe FPoint
+  -> FlipMode
+  -> IO ()
+drawTextureRotated (Renderer rptr) (Texture tptr) src dst degrees centre flipMode =
+  withMaybeFRect src \csrc ->
+    alloca \cdst -> do
+      poke cdst (toSDLFRect dst)
+      withMaybeFPoint centre \ccentre ->
+        SDL.renderTextureRotatedSafe rptr tptr csrc (constPtr cdst) degrees ccentre (flipModeValue flipMode)
+          >>= check "SDL_RenderTextureRotated"
+
+-- | Draw a texture mapped onto three destination corners (an affine warp).
+--
+-- The three points are where the texture's top-left, top-right and
+-- bottom-left corners should land.
+drawTextureAffine :: Renderer -> Texture -> Maybe FRect -> FPoint -> FPoint -> FPoint -> IO ()
+drawTextureAffine (Renderer rptr) (Texture tptr) src p0 p1 p2 =
+  withMaybeFRect src \csrc ->
+    withFPoint p0 \c0 ->
+      withFPoint p1 \c1 ->
+        withFPoint p2 \c2 ->
+          SDL.renderTextureAffineSafe rptr tptr csrc c0 c1 c2
+            >>= check "SDL_RenderTextureAffine"
+
+-- | A vertex for 'drawGeometry': position, colour and texture coordinate.
+data Vertex = Vertex
+  { vertexPosition :: !FPoint
+  , vertexColor :: !FColor
+  , vertexUV :: !FPoint
+  }
+  deriving stock (Eq, Show)
+
+-- | Draw a triangle list with per-vertex colours, optionally textured.
+--
+-- With 'Nothing' for the texture, only the vertex colours are used.
+drawGeometry :: Renderer -> Maybe Texture -> [Vertex] -> IO ()
+drawGeometry (Renderer rptr) maybeTex vertices =
+  allocaArray (max 1 (length vertices)) \buf -> do
+    mapM_ (\(i, v) -> pokeElemOff buf i (toSDLVertex v)) (zip [0 ..] vertices)
+    SDL.renderGeometrySafe
+      rptr
+      (maybe nullPtr textureHandle maybeTex)
+      (constPtr buf)
+      (fromIntegral (length vertices))
+      (constPtr nullPtr)
+      0
+      >>= check "SDL_RenderGeometry"
+
+toSDLVertex :: Vertex -> SDL.SDL_Vertex
+toSDLVertex v =
+  SDL.SDL_Vertex
+    { SDL.position = toSDLFRectPoint (vertexPosition v)
+    , SDL.color = toSDLFColor (vertexColor v)
+    , SDL.tex_coord = toSDLFRectPoint (vertexUV v)
+    }
+
+toSDLFRectPoint :: FPoint -> SDL.Rect.SDL_FPoint
+toSDLFRectPoint (FPoint x y) = SDL.Rect.SDL_FPoint (realToFrac x) (realToFrac y)
+
+withMaybeFPoint :: Maybe FPoint -> (PtrConst SDL.Rect.SDL_FPoint -> IO a) -> IO a
+withMaybeFPoint Nothing act = act (constPtr nullPtr)
+withMaybeFPoint (Just p) act = withFPoint p act
+
+withFPoint :: FPoint -> (PtrConst SDL.Rect.SDL_FPoint -> IO a) -> IO a
+withFPoint p act = alloca \ptr -> poke ptr (toSDLFRectPoint p) >> act (constPtr ptr)
+
+
 -- * Float draw colour
 
 -- | Set the draw colour from float components in @[0, 1]@, for smooth fades.
@@ -448,6 +549,11 @@ withFPoints points act =
   allocaArray (max 1 (length points)) \ptr -> do
     mapM_ (\(i, (x, y)) -> pokeElemOff ptr i (SDL.Rect.SDL_FPoint (realToFrac x) (realToFrac y))) (zip [0 ..] points)
     act ptr (fromIntegral (length points))
+
+-- | Scale all drawing coordinates. C's @SDL_SetRenderScale@.
+setRenderScale :: Renderer -> Float -> Float -> IO ()
+setRenderScale (Renderer ptr) sx sy =
+  SDL.setRenderScaleSafe ptr sx sy >>= check "SDL_SetRenderScale"
 
 -- | Present a fixed logical resolution that SDL scales to the real output.
 setLogicalSize :: Renderer -> Size -> IO ()

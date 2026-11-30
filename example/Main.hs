@@ -15,7 +15,6 @@ import System.Environment (getArgs)
 import System.Exit (exitFailure)
 
 import Examples
-import Examples.Common (Example (..))
 
 main :: IO ()
 main = do

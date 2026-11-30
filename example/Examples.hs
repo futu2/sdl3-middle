@@ -17,12 +17,42 @@ import Data.Text (Text)
 import Examples.Common (Example (..))
 import Examples.Renderer01Clear qualified as Clear
 import Examples.Renderer02Primitives qualified as Primitives
+import Examples.Renderer03Lines qualified as Lines
+import Examples.Renderer04Points qualified as Points
+import Examples.Renderer05Rectangles qualified as Rectangles
+import Examples.Renderer06Textures qualified as Textures
+import Examples.Renderer07StreamingTextures qualified as Streaming
+import Examples.Renderer08RotatingTextures qualified as Rotating
+import Examples.Renderer09ScalingTextures qualified as Scaling
+import Examples.Renderer10Geometry qualified as Geometry
+import Examples.Renderer11ColorMods qualified as ColorMods
+import Examples.Renderer14Viewport qualified as Viewport
+import Examples.Renderer15ClipRect qualified as ClipRect
+import Examples.Renderer17ReadPixels qualified as ReadPixels
+import Examples.Renderer18DebugText qualified as DebugText
+import Examples.Renderer19AffineTextures qualified as Affine
+import Examples.Renderer20Blending qualified as Blending
 
 -- | Every ported example, keyed by the path SDL uses for it.
 examples :: [(Text, Example)]
 examples =
   [ ("renderer/clear", Clear.example)
   , ("renderer/primitives", Primitives.example)
+  , ("renderer/lines", Lines.example)
+  , ("renderer/points", Points.example)
+  , ("renderer/rectangles", Rectangles.example)
+  , ("renderer/textures", Textures.example)
+  , ("renderer/streaming-textures", Streaming.example)
+  , ("renderer/rotating-textures", Rotating.example)
+  , ("renderer/scaling-textures", Scaling.example)
+  , ("renderer/geometry", Geometry.example)
+  , ("renderer/color-mods", ColorMods.example)
+  , ("renderer/viewport", Viewport.example)
+  , ("renderer/cliprect", ClipRect.example)
+  , ("renderer/read-pixels", ReadPixels.example)
+  , ("renderer/debug-text", DebugText.example)
+  , ("renderer/affine-textures", Affine.example)
+  , ("renderer/blending", Blending.example)
   ]
 
 -- | Look an example up by name.
