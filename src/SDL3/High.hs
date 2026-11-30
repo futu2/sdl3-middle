@@ -19,6 +19,7 @@ module SDL3.High
   , module SDL3.High.Geometry
   , module SDL3.High.Joystick
   , module SDL3.High.Locale
+  , module SDL3.High.Pen
   , module SDL3.High.Power
   , module SDL3.High.Key
   , module SDL3.High.Init
@@ -44,6 +45,7 @@ import SDL3.High.Gamepad
 import SDL3.High.Geometry
 import SDL3.High.Joystick
 import SDL3.High.Locale
+import SDL3.High.Pen
 import SDL3.High.Power
 import SDL3.High.Key
 import SDL3.High.Init

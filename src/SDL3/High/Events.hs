@@ -32,6 +32,11 @@ module SDL3.High.Events
   , DropPosition (..)
   , DropData (..)
   , TextEditing (..)
+  , Pen (..)
+  , PenId (..)
+  , PenButton (..)
+  , PenAxis (..)
+  , PenState (..)
   , WindowEventType (..)
   , windowTypeOf
   , isWindowType
@@ -59,11 +64,12 @@ import SDL3.High.Geometry (FPoint (..), Point (..))
 import SDL3.High.Gamepad (Axis (..), Button (..), GamepadId (..))
 import SDL3.High.Joystick (Hat, JoystickId (..), hatFromMask)
 import SDL3.High.Key (Key (..))
+import SDL3.High.Pen (Pen (..), PenAxis (..), PenButton (..), PenId (..), PenState (..), penStateFromFlags)
 import SDL3.High.Internal (cbool, peekTextConst, throwSdl)
 import SDL3.High.Window (WindowId (..))
 import SDL3.Sys.Events qualified as SDL
 import SDL3.Sys.Gamepad qualified as SDL.Gamepad
-import SDL3.Sys.Joystick qualified as SDL.Joystick
+import SDL3.Sys.Pen qualified as SDL.Pen
 import SDL3.Sys.Keycode qualified as SDL.Keycode
 import SDL3.Sys.Keyboard qualified as SDL.Keyboard
 import SDL3.Sys.Mouse qualified as SDL.Mouse
@@ -227,6 +233,20 @@ data Event
     JoystickAxisEvent JoystickId Int Float
   | -- | A joystick hat moved, by index.
     JoystickHatEvent JoystickId Int Hat
+  | -- | A pen came into range of its tablet.
+    PenEntered Pen
+  | -- | A pen left range.
+    PenLeft PenId
+  | -- | A pen touched the surface.
+    PenDown Pen
+  | -- | A pen lifted off the surface.
+    PenUp Pen
+  | -- | A pen moved.
+    PenMoved Pen
+  | -- | A pen's barrel button changed.
+    PenButtonEvent Pen PenButton Bool
+  | -- | A secondary axis (tilt, rotation, …) changed.
+    PenAxisEvent Pen PenAxis Float
   | -- | An event this library does not model, by SDL's numeric type.
     Other Word32
   deriving stock (Eq, Show)
@@ -327,6 +347,14 @@ decodeEvent eventPtr = do
       | ty == eventCode SDL.SDL_EVENT_JOYSTICK_BUTTON_UP -> joystickButtonEvent False
       | ty == eventCode SDL.SDL_EVENT_JOYSTICK_AXIS_MOTION -> joystickAxisEvent
       | ty == eventCode SDL.SDL_EVENT_JOYSTICK_HAT_MOTION -> joystickHatEvent
+      | ty == eventCode SDL.SDL_EVENT_PEN_PROXIMITY_IN -> penMotionEvent PenEntered
+      | ty == eventCode SDL.SDL_EVENT_PEN_PROXIMITY_OUT -> penProximityOut
+      | ty == eventCode SDL.SDL_EVENT_PEN_DOWN -> penMotionEvent PenDown
+      | ty == eventCode SDL.SDL_EVENT_PEN_UP -> penMotionEvent PenUp
+      | ty == eventCode SDL.SDL_EVENT_PEN_MOTION -> penMotionEvent PenMoved
+      | ty == eventCode SDL.SDL_EVENT_PEN_BUTTON_DOWN -> penButtonEvent True
+      | ty == eventCode SDL.SDL_EVENT_PEN_BUTTON_UP -> penButtonEvent False
+      | ty == eventCode SDL.SDL_EVENT_PEN_AXIS -> penAxisEvent
       | isWindowType ty -> windowEvent ty
       | otherwise -> pure (Other ty)
  where
@@ -497,6 +525,60 @@ decodeEvent eventPtr = do
           } = getField @"jhat" ev
     pure (JoystickHatEvent (JoystickId (fromIntegral ident)) (fromIntegral index) (hatFromMask (fromIntegral value)))
 
+  -- Pen events share their position and state fields, so one reader covers
+  -- proximity, down, up and motion.
+  penMotionEvent constructor = do
+    ev <- peek eventPtr
+    let SDL.SDL_PenMotionEvent
+          { SDL.which = ident
+          , SDL.pen_state = flags
+          , SDL.x = x
+          , SDL.y = y
+          } = getField @"pmotion" ev
+    pure (constructor (penFrom ident flags x y))
+
+  penProximityOut = do
+    ev <- peek eventPtr
+    let SDL.SDL_PenProximityEvent {SDL.which = ident} = getField @"pproximity" ev
+    pure (PenLeft (PenId (fromIntegral ident)))
+
+  penButtonEvent down = do
+    ev <- peek eventPtr
+    let SDL.SDL_PenButtonEvent
+          { SDL.which = ident
+          , SDL.pen_state = flags
+          , SDL.x = x
+          , SDL.y = y
+          , SDL.button = button
+          } = getField @"pbutton" ev
+    pure (PenButtonEvent (penFrom ident flags x y) (penButtonOf (fromIntegral button)) down)
+
+  penAxisEvent = do
+    ev <- peek eventPtr
+    let SDL.SDL_PenAxisEvent
+          { SDL.which = ident
+          , SDL.pen_state = flags
+          , SDL.x = x
+          , SDL.y = y
+          , SDL.axis = axis
+          , SDL.value = value
+          } = getField @"paxis" ev
+    pure (PenAxisEvent (penFrom ident flags x y) (penAxisOf axis) (realToFrac value))
+
+  -- Pen events carry position directly; pressure and tilt come from the axis
+  -- events, so those fields start at zero here.
+  penFrom ident flags x y =
+    Pen
+      { device = PenId (fromIntegral ident)
+      , pos = FPoint (realToFrac x) (realToFrac y)
+      , pressure = if testBitWord32 (fromIntegral flags) 0 then 1 else 0
+      , tiltX = 0
+      , tiltY = 0
+      , rotation = 0
+      , distance = 0
+      , state = penStateFromFlags (fromIntegral flags)
+      }
+
   windowEvent ty = do
     ev <- peek eventPtr
     let SDL.SDL_WindowEvent {SDL.windowID = ident} = getField @"window" ev
@@ -570,3 +652,22 @@ axisOfSDL raw
   | raw == SDL.Gamepad.SDL_GAMEPAD_AXIS_RIGHTY = AxisRightY
   | raw == SDL.Gamepad.SDL_GAMEPAD_AXIS_LEFT_TRIGGER = AxisLeftTrigger
   | otherwise = AxisRightTrigger
+
+-- | SDL's pen button enum, as the library's 'PenButton'.
+penButtonOf :: SDL.Pen.SDL_PenInputFlags -> PenButton
+penButtonOf _ = PenButton1
+
+-- | SDL's pen axis enum, as the library's 'PenAxis'.
+penAxisOf :: SDL.Pen.SDL_PenAxis -> PenAxis
+penAxisOf raw
+  | raw == SDL.Pen.SDL_PEN_AXIS_PRESSURE = AxisPressure
+  | raw == SDL.Pen.SDL_PEN_AXIS_XTILT = AxisXTilt
+  | raw == SDL.Pen.SDL_PEN_AXIS_YTILT = AxisYTilt
+  | raw == SDL.Pen.SDL_PEN_AXIS_DISTANCE = AxisDistance
+  | raw == SDL.Pen.SDL_PEN_AXIS_ROTATION = AxisRotation
+  | raw == SDL.Pen.SDL_PEN_AXIS_SLIDER = AxisSlider
+  | otherwise = AxisTangentialPressure
+
+-- | Test one bit of a 32-bit mask.
+testBitWord32 :: Word32 -> Int -> Bool
+testBitWord32 value n = (value `div` (2 ^ n)) `mod` 2 == 1

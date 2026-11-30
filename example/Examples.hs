@@ -16,6 +16,7 @@ import Data.Text (Text)
 
 import Examples.Common (Example (..))
 import Examples.Audio01SimplePlayback qualified as AudioSimplePlayback
+import Examples.Pen01DrawingLines qualified as PenDrawingLines
 import Examples.Audio03LoadWav qualified as AudioLoadWav
 import Examples.Audio04MultipleStreams qualified as AudioMultipleStreams
 import Examples.Audio05PlanarData qualified as AudioPlanar
@@ -50,7 +51,8 @@ import Examples.Renderer20Blending qualified as Blending
 -- | Every ported example, keyed by the path SDL uses for it.
 examples :: [(Text, Example)]
 examples =
-  [ ("audio/simple-playback", AudioSimplePlayback.example)
+  [ ("pen/drawing-lines", PenDrawingLines.example)
+  , ("audio/simple-playback", AudioSimplePlayback.example)
   , ("audio/load-wav", AudioLoadWav.example)
   , ("audio/multiple-streams", AudioMultipleStreams.example)
   , ("audio/planar-data", AudioPlanar.example)

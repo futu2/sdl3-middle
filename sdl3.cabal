@@ -38,6 +38,7 @@ library
       SDL3.High.Joystick
       SDL3.High.Key
       SDL3.High.Locale
+      SDL3.High.Pen
       SDL3.High.Power
       SDL3.High.Render
       SDL3.High.Storage
@@ -97,6 +98,7 @@ executable sdl3
       Examples.Misc02Clipboard
       Examples.Misc03Locale
       Examples.Misc04Dialog
+      Examples.Pen01DrawingLines
       Examples.Renderer01Clear
       Examples.Renderer02Primitives
       Examples.Renderer03Lines
