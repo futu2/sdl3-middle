@@ -12,7 +12,7 @@ import Data.IORef (IORef, newIORef, readIORef, writeIORef)
 import Data.Text qualified as Text
 
 import Examples.Common qualified as C
-import Examples.Common (Env (..))
+import Examples.Common ()
 
 import SDL3.High
 

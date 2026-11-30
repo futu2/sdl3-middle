@@ -37,6 +37,7 @@ module SDL3.High.Audio
 
     -- * Playing
   , queueSamples
+  , queuePlanarSamples
   , queuedSamples
   , availableSamples
   , flushStream
@@ -61,10 +62,11 @@ import Data.Int (Int16, Int32)
 import Data.Word (Word8)
 import Data.Text qualified as Text
 import Foreign.Marshal.Alloc (alloca, mallocBytes)
+import Foreign.Marshal.Array (allocaArray)
 import Foreign.Ptr (FunPtr, Ptr, castFunPtr, castPtr, freeHaskellFunPtr, nullFunPtr, nullPtr, plusPtr)
 import Foreign.Storable (peek, poke, pokeElemOff)
 
-import SDL3.High.Internal (check, checkPtr, constPtr, withText)
+import SDL3.High.Internal (check, checkPtr, constPtr, PtrConst (..), withText)
 import SDL3.Sys.Audio qualified as SDL
 
 -- | The raw SDL stream type.
@@ -204,6 +206,38 @@ queueSamples (Stream ptr) samples
       mapM_ (\(i, value) -> pokeElemOff buffer i value) (zip [0 :: Int ..] samples)
       ok <- SDL.putAudioStreamDataSafe ptr (constPtr (castPtr buffer)) (fromIntegral (count * 4))
       check "SDL_PutAudioStreamData" ok
+
+-- | Append samples laid out channel-by-channel rather than interleaved.
+--
+-- Each list holds one channel's samples in order. This is the layout
+-- synthesis code naturally produces, and SDL interleaves it on the way out.
+queuePlanarSamples :: Stream -> [[Float]] -> IO ()
+queuePlanarSamples (Stream ptr) channels
+  | null channels = pure ()
+  | any null channels = pure ()
+  | otherwise =
+      withChannelBuffers channels \arrayPtr channelCount frameCount _ ->
+        SDL.putAudioStreamPlanarDataSafe
+          ptr
+          (constPtr (castPtr arrayPtr))
+          (fromIntegral channelCount)
+          (fromIntegral frameCount)
+          >>= check "SDL_PutAudioStreamPlanarData"
+
+-- | Allocate one buffer per channel, fill them, and hand the array to the
+-- callback. The buffers and the array live for the duration of the call.
+withChannelBuffers :: [[Float]] -> (Ptr (Ptr ()) -> Int -> Int -> [Ptr Float] -> IO a) -> IO a
+withChannelBuffers channels action =
+  allocaArray (max 1 (length channels)) \arrayPtr -> do
+    buffers <- mapM allocateChannel channels
+    mapM_ (\(i, b) -> pokeElemOff arrayPtr i (castPtr b)) (zip [0 :: Int ..] buffers)
+    let frames = length (head channels)
+    action arrayPtr (length channels) frames buffers
+ where
+  allocateChannel values = do
+    buffer <- mallocBytes (length values * 4) :: IO (Ptr Float)
+    mapM_ (\(i, v) -> pokeElemOff buffer i v) (zip [0 :: Int ..] values)
+    pure buffer
 
 -- | Bytes currently waiting to play.
 queuedSamples :: Stream -> IO Int

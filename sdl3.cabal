@@ -83,6 +83,9 @@ executable sdl3
   other-modules:
       Examples
       Examples.Audio01SimplePlayback
+      Examples.Audio03LoadWav
+      Examples.Audio04MultipleStreams
+      Examples.Audio05PlanarData
       Examples.Common
       Examples.Input01JoystickPolling
       Examples.Input02JoystickEvents

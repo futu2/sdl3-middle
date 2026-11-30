@@ -16,6 +16,9 @@ import Data.Text (Text)
 
 import Examples.Common (Example (..))
 import Examples.Audio01SimplePlayback qualified as AudioSimplePlayback
+import Examples.Audio03LoadWav qualified as AudioLoadWav
+import Examples.Audio04MultipleStreams qualified as AudioMultipleStreams
+import Examples.Audio05PlanarData qualified as AudioPlanar
 import Examples.Input01JoystickPolling qualified as JoystickPolling
 import Examples.Input02JoystickEvents qualified as JoystickEvents
 import Examples.Input03GamepadPolling qualified as GamepadPolling
@@ -48,6 +51,9 @@ import Examples.Renderer20Blending qualified as Blending
 examples :: [(Text, Example)]
 examples =
   [ ("audio/simple-playback", AudioSimplePlayback.example)
+  , ("audio/load-wav", AudioLoadWav.example)
+  , ("audio/multiple-streams", AudioMultipleStreams.example)
+  , ("audio/planar-data", AudioPlanar.example)
   , ("storage/user", StorageUser.example)
   , ("misc/power", Power.example)
   , ("misc/clipboard", Clipboard.example)
