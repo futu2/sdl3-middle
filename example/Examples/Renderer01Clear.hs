@@ -8,7 +8,7 @@
 module Examples.Renderer01Clear (example) where
 
 import SDL3.High
-import SDL3.High.App.Types (AppM, liftApp, rendererOf)
+import SDL3.High.App.Types (liftApp, rendererOf)
 import SDL3.High.Time qualified as Time
 
 import Examples.Common

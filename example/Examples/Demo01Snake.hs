@@ -12,12 +12,11 @@ module Examples.Demo01Snake (example) where
 
 import Data.Map.Strict qualified as Map
 import Data.Text qualified as Text
-import Data.Word (Word64)
 
 import Examples.Common qualified as C
 import SDL3.Demo.Snake
 import SDL3.High
-import SDL3.High.App.Types (AppM, getState, liftApp, modifyState, putState, rendererOf)
+import SDL3.High.App.Types (getState, liftApp, modifyState, rendererOf)
 import SDL3.High.Time qualified as Time
 
 -- | Pixels per cell.
@@ -49,8 +48,8 @@ react event = case event of
 -- | Wind the clock forward and paint the board.
 frame :: AppM Game ()
 frame = do
-  now <- liftApp Time.ticksMS
-  modifyState (advanceGame now)
+  clock <- liftApp Time.ticksMS
+  modifyState (advanceGame clock)
   game <- getState
   renderer <- rendererOf
   liftApp (draw renderer game)

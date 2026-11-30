@@ -33,7 +33,6 @@ module Examples.Common
   , oscillatingScale
   ) where
 
-import Data.IORef (newIORef, readIORef, writeIORef)
 import Data.List (nub)
 import Data.Text (Text)
 import Data.Word (Word32, Word64)
@@ -42,7 +41,7 @@ import Foreign.Ptr (Ptr, castPtr)
 import Foreign.Storable (pokeElemOff)
 
 import SDL3.High
-import SDL3.High.App.Types (AppM, AppT, putState, runAppT)
+import SDL3.High.App.Types (putState)
 
 -- | The C originals call their per-example context whatever they like; the
 -- examples here use one name for it, so the modules read uniformly.

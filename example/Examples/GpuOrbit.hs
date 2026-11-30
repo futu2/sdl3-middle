@@ -25,7 +25,7 @@ import Foreign.Ptr (castPtr)
 import qualified System.IO
 
 import Examples.Common qualified as C
-import Examples.Common (AppEnv (..))
+import Examples.Common ()
 
 import SDL3.High
 import SDL3.High.Gpu qualified as Gpu

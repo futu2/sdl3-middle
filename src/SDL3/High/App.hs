@@ -54,7 +54,7 @@ module SDL3.High.App
 
 import Control.Monad (foldM, when)
 import Data.List (nub)
-import Data.IORef (IORef, newIORef, readIORef, writeIORef)
+import Data.IORef (newIORef, readIORef, writeIORef)
 import Data.Text (Text)
 import Prelude hiding (init)
 
@@ -64,16 +64,15 @@ import SDL3.High.Geometry (Size (..))
 import SDL3.High.Init
   ( AppMetadata (..)
   , Subsystem (..)
-  , Version
   , getVersion
   , setAppMetadata
   , withSdl
   )
 import SDL3.High.Key (Key, pattern KeyEscape)
 import SDL3.High.App.Types (AppM, AppT, getState, putState, runAppT)
-import SDL3.High.Render (Renderer, present, setLogicalSize, withRenderer)
+import SDL3.High.Render (present, setLogicalSize, withRenderer)
 import SDL3.High.Time qualified as Time
-import SDL3.High.Window (Window, WindowConfig (..), defaultWindowConfig, flagResizable, withWindow)
+import SDL3.High.Window (WindowConfig (..), defaultWindowConfig, flagResizable, withWindow)
 
 -- | How fast to run the loop.
 --

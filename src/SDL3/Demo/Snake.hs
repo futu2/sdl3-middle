@@ -112,7 +112,7 @@ initialGame =
     }
 
 initialWorld :: World
-initialWorld = foldl (\w _ -> addFood w) base [1 .. 4]
+initialWorld = foldl (\w _ -> addFood w) base [1 :: Int .. 4]
  where
   base =
     World
