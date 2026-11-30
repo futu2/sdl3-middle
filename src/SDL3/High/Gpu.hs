@@ -1132,29 +1132,43 @@ pushComputeUniforms (CommandBuffer cmd) slot payload =
 
 -- | A 4×4 matrix in the column-major, std140-friendly form a shader expects.
 --
--- Built from 16 floats laid out column by column, which is what GLSL's
--- @mat4@ is: the first four values are the first column.
-newtype Mat4 = Mat4 [Float]
+-- Built from 16 values laid out column by column, which is what GLSL's @mat4@
+-- is: the first four are the first column.
+--
+-- The storage is 'Double' on purpose. A camera matrix for a scene a few
+-- thousand units across has a translation term of the same magnitude, and
+-- multiplying a projection by a view in single precision loses enough of the
+-- small terms that geometry lands outside the clip volume. Computing in double
+-- and narrowing only when the bytes are pushed keeps the camera exact.
+newtype Mat4 = Mat4 [Double]
 
 -- | Serialise a matrix as the 64 bytes a uniform push takes.
+--
+-- The narrowing to @Float@ happens here, once, after all the arithmetic.
 mat4Bytes :: Mat4 -> ByteString
 mat4Bytes (Mat4 values) =
-  Lazy.toStrict . Builder.toLazyByteString $ mconcat (map Builder.floatLE values)
+  Lazy.toStrict . Builder.toLazyByteString $ mconcat (map (Builder.floatLE . realToFrac) values)
 
 -- | An identity matrix.
 identity4 :: Mat4
 identity4 = Mat4 [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
 
--- | A simple perspective projection, for a view looking down -z.
-perspective4 :: Float -> Float -> Float -> Float -> Mat4
+-- | A perspective projection, for a view looking down -z.
+--
+-- The depth range here is @[0, 1]@, not OpenGL's @[-1, 1]@. SDL's Vulkan and
+-- D3D backends clip against @0 <= z <= w@, so a matrix built for OpenGL throws
+-- the whole scene away without reporting anything. The only differences from
+-- the textbook form are that the @(far + near)@ term becomes @far@ alone and
+-- the depth translation becomes @far * near \/ range@.
+perspective4 :: Double -> Double -> Double -> Double -> Mat4
 perspective4 fovyRadians aspect near far =
   let f = 1 / tan (fovyRadians / 2)
       range = near - far
    in Mat4
         [ f / aspect, 0, 0, 0
         , 0, f, 0, 0
-        , 0, 0, (far + near) / range, -1
-        , 0, 0, (2 * far * near) / range, 0
+        , 0, 0, far / range, -1
+        , 0, 0, (far * near) / range, 0
         ]
 
 -- | Bind a storage buffer to the vertex shader's read-only slots.
@@ -1202,7 +1216,7 @@ createBufferWith (Device device) (BufferFlags flags) size contents =
 --
 -- Column-major, to match 'Mat4'. Building a camera means composing this with a
 -- projection: @lookAt eye target up `mulMat4` perspective4 ...@.
-lookAt4 :: (Float, Float, Float) -> (Float, Float, Float) -> (Float, Float, Float) -> Mat4
+lookAt4 :: (Double, Double, Double) -> (Double, Double, Double) -> (Double, Double, Double) -> Mat4
 lookAt4 eye@(ex, ey, ez) (tx, ty, tz) (ux, uy, uz) =
   Mat4
     [ sx, sy, sz, 0
