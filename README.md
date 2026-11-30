@@ -107,6 +107,55 @@ withRenderer window \renderer -> do
 `readPixel` reads the current target back — useful for screenshots and tests,
 though it synchronises with the GPU, so keep it out of the frame loop.
 
+## Ported SDL3 examples
+## Ported SDL3 examples
+
+Every example in SDL's own `examples/renderer/` directory has been ported as a
+module under `example/Examples/`, and they share one executable:
+
+```sh
+nix run .#sdl3                # list what is available
+nix run .#sdl3 -- renderer/clear   # run one
+```
+
+The ported set:
+
+| Example | Shows |
+| --- | --- |
+| `renderer/clear` | clearing to a colour that fades over time |
+| `renderer/primitives` | points, lines, rectangles, filled rectangles |
+| `renderer/lines` | individual lines and connected polylines |
+| `renderer/points` | batched point drawing with motion |
+| `renderer/rectangles` | outlined and filled rectangles, singly and batched |
+| `renderer/textures` | stamping a texture repeatedly |
+| `renderer/streaming-textures` | a texture rewritten every frame |
+| `renderer/rotating-textures` | rotation around a pivot point |
+| `renderer/scaling-textures` | stretching around the centre |
+| `renderer/geometry` | per-vertex colour and textured triangles |
+| `renderer/color-mods` | tinting a texture per draw |
+| `renderer/viewport` | restricting and relocating the draw area |
+| `renderer/cliprect` | clipping to a moving rectangle |
+| `renderer/read-pixels` | reading the target back from the GPU |
+| `renderer/debug-text` | SDL's built-in 8x8 debug font |
+| `renderer/affine-textures` | a rotating 3D cube via affine texture mapping |
+| `renderer/blending` | the blend modes side by side |
+
+Each mirrors the C original's structure: `SDL_AppInit`, `SDL_AppEvent`,
+`SDL_AppIterate` and the module-level state all map onto the same pieces here.
+Two substitutions were necessary:
+
+* The C examples load `sample.png` with `SDL_LoadTexture`, which lives in
+  SDL_image and is not part of these bindings. The ports generate a
+  checkerboard texture instead, so they work with no external assets.
+* `SDL_randf()` is replaced with deterministic values so the output is
+  reproducible.
+
+The remaining official examples — audio, input, camera, pen, GPU, storage,
+dialog, asyncio and the four demos — need high-level modules that do not exist
+yet (audio, joystick/gamepad, camera, pen, GPU, storage, dialog). They are the
+next step rather than something the current API can express.
+
+
 ## Running the demo
 
 ```sh
