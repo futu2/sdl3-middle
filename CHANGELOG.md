@@ -39,11 +39,13 @@ adheres to the [Haskell Package Versioning Policy](https://pvp.haskell.org).
 
 ### Tests
 
-- The suite covers `Key`, `Locale`, `Power` and `Clipboard` now, not just
-  geometry, colours, events, rendering, surfaces and the app loop: 82 tests
-  over 15 groups. Regression checks confirm the tests bite: breaking
-  `localeTag` or a hat direction fails the suite, and the storage tests write
-  and read real files under a scratch directory they clean up.
+- The suite covers geometry, colours, events, rendering, surfaces, the app
+  loop, `Key`, `Locale`, `Power`, `Clipboard`, storage, joysticks, gamepads,
+  audio and the GPU matrix maths: 130 tests over 16 groups. Regression checks
+  confirm the tests bite: breaking `localeTag` or a hat direction fails the
+  suite, the storage tests write and read real files under a scratch directory
+  they clean up, and the GPU tests pin the `lookAt4` sign and the `[0, 1]`
+  depth convention that silently clipped an entire scene.
 
 ### Added
 

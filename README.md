@@ -539,8 +539,8 @@ What the loop gives you, without the boilerplate:
 
 ## Ported SDL3 examples
 
-SDL ships 40 examples. 39 of them are ported as modules under
-`example/Examples/`, plus a few diagnostics of this library's own; they all
+SDL ships 40 examples, and all 40 are ported as modules under
+`example/Examples/`, alongside seven diagnostics of this library's own. All 47
 share one executable:
 
 ```sh
@@ -581,27 +581,38 @@ The ported set:
 | `misc/clipboard` | reading and writing the clipboard |
 | `misc/locale` | choosing a language from the user's preferences |
 | `misc/dialog` | a native file picker |
-| `storage/user` | saving to the user data directory off the main thread |
 | **audio** | |
 | `audio/simple-playback` | generating and queueing a sine wave |
-| `audio/streaming-playback` | feeding a stream from a callback |
-| `audio/audio-capture` | recording from the default input |
-| `audio/audio-processing` | shaping samples before playback |
-| **pen, camera, asyncio** | |
-| `pen/drawing-lines` | pressure- and tilt-driven strokes |
-| `camera/read-and-draw` | the first camera's frames, drawn each tick |
-| `asyncio/load-bitmaps` | loading files off the main thread |
+| `audio/simple-playback-callback` | the same, fed from a callback |
+| `audio/load-wav` | decoding a WAV file and playing it |
+| `audio/multiple-streams` | several streams mixing at once |
+| `audio/planar-data` | channel-by-channel sample layout |
+| **demo** | |
+| `demo/snake` | grid logic, steered by the keyboard |
+| `demo/woodeneye-008` | a first-person wireframe view with projection |
+| `demo/infinite-monkeys` | text generated on a fixed frame budget |
+| `demo/bytepusher` | a 16 MiB virtual machine with one instruction |
 | **gpu** | |
+| `gpu/orbital-simulation` | compute work feeding an instanced draw |
 | `gpu-triangle` | SPIR-V shaders, a pipeline, a vertex buffer and a draw |
 | `gpu-texture` | uploading a texture and sampling it in a fragment shader |
 | `gpu-uniform` | pushing a camera matrix from the CPU |
 | `gpu-compute` | a compute pipeline doubling a storage buffer |
 | `gpu-depth` | depth testing, contrasted against no depth buffer |
+| **storage, pen, camera, asyncio** | |
+| `storage/user` | saving to the user data directory off the main thread |
+| `pen/drawing-lines` | pressure- and tilt-driven strokes |
+| `camera/read-and-draw` | the first camera's frames, drawn each tick |
+| `asyncio/load-bitmaps` | loading files off the main thread |
+| **diagnostics** (not from SDL) | |
+| `gpu-info` | which GPU drivers this machine offers |
+| `cam-info` | camera count, permission and formats |
+
 
 ### Coverage
 
-39 of the 40 programs in SDL's `examples/` directory have been ported,
-plus two diagnostics of this library's own. All 41 run through one executable:
+All 40 programs in SDL's `examples/` directory have been ported, plus seven
+diagnostics of this library's own. All 47 run through one executable:
 
 ```sh
 nix run .#sdl3                  # list them
@@ -616,9 +627,9 @@ nix run .#sdl3 -- demo/snake    # run one
 | `misc/` | 4 of 4 |
 | `demo/` | 4 of 4 |
 | `storage/`, `pen/`, `asyncio/`, `camera/` | 1 of 1 each |
-| `gpu/` | 0 of 1 — the API is there, the demo is not |
+| `gpu/` | 1 of 1 |
 
-Three of these needed a workaround worth knowing about:
+Two of these needed a workaround worth knowing about:
 
 **Camera frames only arrive in an uncompressed format.** A UVC camera's default
 is usually `MJPG`, and SDL's V4L2 backend hands those frames through still
@@ -627,20 +638,19 @@ even though the device opened and reported `PermissionApproved`. Requesting
 `RGB888` makes the device stream raw pixels. `openCameraWithFormat` exists for
 exactly this, and `camera/read-and-draw` uses it.
 
-**GPU rendering is wrapped, but `gpu/01-orbital-simulation` is not ported.** The
-GPU layer covers devices, shader modules, graphics and compute pipelines,
-storage buffers, textures, samplers, pushed uniforms and depth buffers, and the
-examples in `gpu-triangle`, `gpu-texture`, `gpu-compute`, `gpu-uniform` and
-`gpu-depth` verify each of those by reading pixels or buffer contents back. The
-orbital simulation itself is missing for a numerical reason rather than a
-missing API: its world coordinates are around `4e8`, where a `Float` has about
-32 units of precision, and the depth range quantises every vertex to the same
-value. The port would need camera-relative coordinates or `Double` positions.
-
 **Examples that load images generate them instead.** The bindings do not
 include SDL_image, so `sample.png` and `gamepad_front.png` are drawn with
 primitives rather than decoded. `loadWav` covers the one audio format SDL
 decodes by itself.
+
+What "ported" does and does not claim: every example starts, runs its loop and
+draws, and the ones with observable output — the GPU set and the camera — assert
+on the pixels or buffer contents they produce. The rest are verified by
+running them, which catches crashes and outright failures but not a wrong
+colour or a gameplay rule that is subtly off. Two real bugs lived in that gap
+until they were reported: the snake demo's body was never trimmed, and
+`lookAt4` had a sign error that clipped every GPU scene. Both now have
+regression tests; a purely visual mistake would still need a human to spot it.
 
 ## Running the examples
 
