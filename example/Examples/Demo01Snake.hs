@@ -18,7 +18,7 @@ import Data.Text qualified as Text
 import Data.Word (Word64)
 
 import Examples.Common qualified as C
-import Examples.Common (Env (..))
+import Examples.Common (AppEnv (..))
 
 import SDL3.High
 import SDL3.High.Time qualified as Time
@@ -81,10 +81,10 @@ example =
     handleEvent
     \env state -> do
       -- Advance the simulation on a fixed clock, then draw whatever it says.
-      now <- Time.ticksMS
+      stamp <- Time.ticksMS
       previous <- readIORef state.lastStep
       current <- readIORef state.world
-      let steps = (now - previous) `div` stepRateMs
+      let steps = (stamp - previous) `div` stepRateMs
       when (steps > 0) do
         let advanced = foldl' (\w _ -> step w) current [1 .. steps]
         writeIORef state.world advanced
@@ -97,7 +97,7 @@ example =
       pure state
 
 -- | Draw the board and the snake.
-draw :: Env -> World -> Int -> IO ()
+draw :: AppEnv -> World -> Int -> IO ()
 draw env world score = do
   let r = env.renderer
   setDrawColor r (rgb 16 20 28)
@@ -116,7 +116,7 @@ draw env world score = do
 
 -- | The starting position: a snake of four segments in the middle, plus food.
 initialWorld :: World
-initialWorld = foldl' (\w _ -> addFood w) base [1 .. 4]
+initialWorld = foldl' (\w _ -> addFood w) base [1 :: Int .. 4]
  where
   base =
     World

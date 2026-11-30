@@ -93,6 +93,7 @@ module SDL3.High.Gpu
   , graphicsStorageReadFlags
   , createBufferWith
   , Mat4
+  , mat4Values
   , mat4Bytes
   , identity4
   , perspective4
@@ -122,7 +123,7 @@ module SDL3.High.Gpu
 import Control.Exception (SomeException, bracket, catch)
 import Data.Bits ((.|.), shiftL)
 import Data.Word (Word32)
-import Foreign.Marshal.Alloc (alloca, allocaBytes)
+import Foreign.Marshal.Alloc (alloca)
 import Foreign.Marshal.Array (allocaArray)
 import Foreign.Storable (peek, poke, pokeElemOff)
 import GHC.Float (castWord32ToFloat)
@@ -134,12 +135,8 @@ import Data.ByteString.Unsafe (unsafeUseAsCStringLen)
 import Foreign.Marshal.Utils (copyBytes)
 import Data.Text (Text)
 import Data.Text qualified as Data.Text
-import Data.Word (Word32)
 import Foreign.C.Types (CChar)
-import Foreign.Marshal.Alloc (alloca)
 import Foreign.Ptr (Ptr, castPtr, nullPtr, plusPtr)
-import Foreign.Marshal.Utils (copyBytes)
-import Foreign.Storable (peek, poke, pokeElemOff)
 
 import SDL3.High.Color (rgba8888)
 import SDL3.High.Geometry (Size (..))
@@ -616,8 +613,7 @@ usageValue usage = case usage of
 -- every frame would keep the transfer buffer around instead.
 createBuffer :: Device -> BufferUsage -> Int -> ByteString -> IO Buffer
 createBuffer (Device device) usage size contents =
-  unsafeUseAsCStringLen contents \(dataPtr, _) ->
-    alloca \bufferInfoPtr ->
+  alloca \bufferInfoPtr ->
       alloca \transferInfoPtr -> do
         poke bufferInfoPtr
           SDL.SDL_GPUBufferCreateInfo
@@ -1239,11 +1235,11 @@ lookAt4 eye@(ex, ey, ez) (tx, ty, tz) (ux, uy, uz) =
 
 -- | Multiply two matrices, @a `mulMat4` b@, applying @a@ after @b@.
 mulMat4 :: Mat4 -> Mat4 -> Mat4
-mulMat4 (Mat4 a) (Mat4 b) = Mat4 (zipWith combine [0 .. 15] (cycle [0 .. 15]))
+mulMat4 (Mat4 a) (Mat4 b) = Mat4 (map combine [0 .. 15])
  where
   -- Column-major: entry (row, col) is index row + 4*col.
   at xs row col = xs !! (row + 4 * col)
-  combine i _ =
+  combine i =
     let col = i `div` 4
         row = i `mod` 4
      in sum [at a row k * at b k col | k <- [0 .. 3]]
@@ -1341,3 +1337,10 @@ data DepthTesting
   | -- | Test against the depth buffer and write to it, so nearer geometry occludes.
     DepthTestLess
   deriving stock (Eq, Ord, Show, Enum, Bounded)
+
+-- | The sixteen values of a matrix, column by column.
+--
+-- Exposed so callers (and the test suite) can check what a matrix contains
+-- without depending on the constructor.
+mat4Values :: Mat4 -> [Double]
+mat4Values (Mat4 values) = values

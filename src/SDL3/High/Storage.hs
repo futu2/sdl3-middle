@@ -48,7 +48,6 @@ import Control.Concurrent (threadDelay)
 import Control.Exception (bracket)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
-import Data.ByteString qualified as ByteString (useAsCStringLen)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding qualified as Text

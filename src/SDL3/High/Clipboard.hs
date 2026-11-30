@@ -37,7 +37,7 @@ import Foreign.Marshal.Array (peekArray)
 import Foreign.Ptr (castPtr, nullPtr)
 import Foreign.Storable (peek)
 
-import SDL3.High.Internal (check, constPtr, peekText, peekTextConst, unConstPtr, withText)
+import SDL3.High.Internal (check, constPtr, peekText, peekTextConst, withText)
 import SDL3.Sys.Clipboard qualified as SDL
 
 -- | Put text on the clipboard, replacing what was there.

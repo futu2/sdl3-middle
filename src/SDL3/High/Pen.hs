@@ -116,6 +116,7 @@ penStateFromFlags flags =
     , inProximity = testBit' 7
     }
  where
+  testBit' :: Int -> Bool
   testBit' n = (flags `div` (2 ^ n)) `mod` 2 == 1
 
 -- | Is the pen touching the surface?

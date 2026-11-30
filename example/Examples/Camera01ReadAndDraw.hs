@@ -13,11 +13,10 @@ module Examples.Camera01ReadAndDraw (example) where
 
 import Control.Exception (SomeException, try)
 import Data.IORef (IORef, newIORef, readIORef, writeIORef)
-import Data.Text (Text)
 import Data.Text qualified as Text
 
 import Examples.Common qualified as C
-import Examples.Common (Env (..))
+import Examples.Common ()
 
 import SDL3.High
 
@@ -25,7 +24,6 @@ data State = State
   { camera :: !(Maybe Camera)
   , texture :: IORef (Maybe Texture)
   , frames :: IORef Int
-  , note :: !Text
   }
 
 example :: C.Example
@@ -46,10 +44,9 @@ example =
                 Nothing
                 texture
                 frames
-                "No camera is available on this machine."
             )
         Just camera ->
-          pure (State (Just camera) texture frames ""))
+          pure (State (Just camera) texture frames))
     (\_ state _ -> pure state)
     \env state -> do
       -- Pull whatever frame is ready; usually nothing, at 60 Hz against a

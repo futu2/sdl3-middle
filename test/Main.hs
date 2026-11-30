@@ -3,6 +3,7 @@
 module Main (main) where
 
 import Control.Exception (bracket, try)
+import Data.ByteString qualified as Data.ByteString
 import Data.Either (isLeft)
 import Data.List (nub)
 import Data.IORef (IORef, modifyIORef', newIORef, readIORef)
@@ -12,6 +13,9 @@ import System.Exit (exitFailure)
 import Test.HUnit
 
 import SDL3.High
+import SDL3.High.Gpu qualified as Gpu
+import Foreign.Marshal.Alloc (alloca)
+import Foreign.Ptr (castPtr)
 import SDL3.High.Internal (failWith)
 
 main :: IO ()
@@ -50,6 +54,7 @@ tests =
     , TestLabel "storage" storageTests
     , TestLabel "joystick" joystickTests
     , TestLabel "audio" audioTests
+    , TestLabel "gpu" gpuTests
     ]
 
 geometryTests :: Test
@@ -573,3 +578,75 @@ renderTests =
           events <- pollEvents
           assertEqual "event count" 0 (length events)
     ]
+
+-- | The GPU maths, checked without a device.
+--
+-- These are the parts that a wrong sign or the wrong depth convention breaks
+-- silently: geometry simply does not appear, with no error anywhere. The
+-- projected values are computed here by hand from the matrices the module
+-- produces, so a regression shows up as a number rather than a blank window.
+gpuTests :: Test
+gpuTests =
+  TestList
+    [ "identity4 leaves a point alone" ~:
+        projectWith (Gpu.identity4 `Gpu.mulMat4` Gpu.identity4) (0.5, -0.25, 0.75)
+          ~?= (0.5, -0.25, 0.75)
+    , "lookAt4 puts the target straight ahead" ~:
+        -- A camera at (0, 0, 10) looking at the origin: the origin maps to
+        -- (0, 0) and sits in front of the camera, so w is positive.
+        let (x, y, _, w) = projectHomogeneous (Gpu.lookAt4 (0, 0, 10) (0, 0, 0) (0, 1, 0) :: Gpu.Mat4) (0, 0, 0)
+         in (abs x < 1e-9, abs y < 1e-9, w > 0) ~?= (True, True, True)
+    , "lookAt4 keeps w positive for points in front" ~:
+        let (_, _, _, w) = projectHomogeneous (Gpu.lookAt4 (0, 0, 10) (0, 0, 0) (0, 1, 0) :: Gpu.Mat4) (2, 3, 0)
+         in w > 0 ~?= True
+    , "lookAt4 keeps w positive looking down at the origin" ~:
+        -- The camera orientation the orbital example uses; the wrong
+        -- translation sign made every w negative and clipped the scene.
+        let (_, _, _, w) = projectHomogeneous (Gpu.lookAt4 (0, 1400, 0) (0, 0, 0) (0, 0, 1) :: Gpu.Mat4) (300, 0, 0)
+         in w > 0 ~?= True
+    , "perspective4 maps the near plane to z = 0" ~:
+        zOfNear (Gpu.perspective4 (pi / 3) 1.0 1.0 100.0) 1.0 ~?= 0.0
+    , "perspective4 maps the far plane to z = 1" ~:
+        zOfNear (Gpu.perspective4 (pi / 3) 1.0 1.0 100.0) 100.0 ~?= 1.0
+    , "perspective4 keeps depth inside [0,1]" ~:
+        let mid = zOfNear (Gpu.perspective4 (pi / 3) 1.0 1.0 100.0) 40.0
+         in (mid >= 0 && mid <= 1) ~?= True
+    , "perspective4 keeps a point in the middle of the frustum visible" ~:
+        let m = Gpu.lookAt4 (0, 1400, 0) (0, 0, 0) (0, 0, 1)
+            p = Gpu.perspective4 (pi / 3) 1.0 500.0 3000.0
+            (x, y, z) = projectWith (p `Gpu.mulMat4` m) (300, 0, 0)
+         in (abs x <= 1, abs y <= 1, z >= 0, z <= 1) ~?= (True, True, True, True)
+    , "mat4Bytes is 64 bytes" ~:
+        fromIntegral (Data.ByteString.length (Gpu.mat4Bytes Gpu.identity4)) ~?= (64 :: Int)
+    ]
+ where
+  -- Column-major, so entry (row, col) lives at row + 4*col.
+  multiply :: [Double] -> [Double] -> Int -> Int -> Double
+  multiply a b row col = sum [at a row k * at b k col | k <- [0 .. 3]]
+  at :: [Double] -> Int -> Int -> Double
+  at m row col = m !! (row + 4 * col)
+
+  -- Project with a matrix built from the module's own serialised form, so the
+  -- bytes actually pushed to the GPU are what get tested.
+  projectWith :: Gpu.Mat4 -> (Double, Double, Double) -> (Double, Double, Double)
+  projectWith matrix worldPoint =
+    let (x, y, z, w) = projectHomogeneous matrix worldPoint
+     in (x / w, y / w, z / w)
+
+  projectHomogeneous :: Gpu.Mat4 -> (Double, Double, Double) -> (Double, Double, Double, Double)
+  projectHomogeneous matrix (px, py, pz) =
+    let m = values matrix
+        v = [px, py, pz, 1]
+        at' i = sum [m !! (i + 4 * k) * (v !! k) | k <- [0 .. 3]]
+     in (at' 0, at' 1, at' 2, at' 3)
+
+  zOfNear :: Gpu.Mat4 -> Double -> Double
+  zOfNear matrix depth =
+    let (_, _, z, w) = projectHomogeneous matrix (0, 0, negate depth)
+     in z / w
+
+  values :: Gpu.Mat4 -> [Double]
+  values = Gpu.mat4Values
+
+  -- Unused helper kept out of the way of the view pattern.
+  _unused = multiply

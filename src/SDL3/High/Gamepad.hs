@@ -74,7 +74,6 @@ module SDL3.High.Gamepad
 
 import Control.Exception (bracket)
 import Data.Text (Text)
-import Data.Text (Text)
 import Data.Word (Word16, Word32)
 import Foreign.Marshal.Alloc (alloca)
 import Foreign.Marshal.Array (peekArray)

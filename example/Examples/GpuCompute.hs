@@ -13,8 +13,8 @@ import Control.Exception (SomeException, try)
 import Data.ByteString qualified as ByteString
 import Data.ByteString.Builder qualified as Builder
 import Data.ByteString.Lazy qualified as Lazy
-import Data.IORef (IORef, newIORef, readIORef, writeIORef)
 import Data.Text (Text)
+import Data.IORef (IORef, newIORef, readIORef, writeIORef)
 import Data.Text qualified as Text
 import qualified System.IO
 
@@ -25,13 +25,8 @@ import SDL3.High
 import SDL3.High.Gpu qualified as Gpu
 import SDL3.High.Gpu.Shaders qualified as Shaders
 
--- | Four floats, so one workgroup of 64 threads covers them with room to spare.
-valueCount :: Int
-valueCount = 4
-
 data State = State
-  { status :: !Text
-  , done :: !(IORef Bool)
+  { done :: !(IORef Bool)
   }
 
 example :: C.Example
@@ -41,7 +36,7 @@ example =
     (Size 640 480)
     (\_ -> do
       doneRef <- newIORef False
-      pure (State "Running compute shader..." doneRef))
+      pure (State doneRef))
     (\_ _ _ -> pure ())
     \_ state -> do
       finished <- readIORef state.done

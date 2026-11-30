@@ -14,11 +14,10 @@
 module Examples.Demo02Woodeneye (example) where
 
 import Data.IORef (IORef, newIORef, readIORef, writeIORef)
-import Data.Text qualified as Text
 import Data.Word (Word64)
 
 import Examples.Common qualified as C
-import Examples.Common (Env (..))
+import Examples.Common (AppEnv (..))
 
 import SDL3.High
 import SDL3.High.Time qualified as Time
@@ -34,10 +33,9 @@ damping = 0.86
 
 -- | One line in 3D space.
 data Edge = Edge
-  { from :: !(Double, Double, Double)
-  , to :: !(Double, Double, Double)
-  , colour :: !Color
-  }
+  !(Double, Double, Double)
+  !(Double, Double, Double)
+  !Color
 
 -- | The world the player walks around in.
 worldEdges :: [Edge]
@@ -99,10 +97,10 @@ example =
       pure (State player lastFrame))
     handleEvent
     \env state -> do
-      now <- Time.ticksNS
+      stamp <- Time.ticksNS
       previous <- readIORef state.lastFrame
-      let dt = fromIntegral (now - previous) / 1e9 :: Double
-      writeIORef state.lastFrame now
+      let dt = fromIntegral (stamp - previous) / 1e9 :: Double
+      writeIORef state.lastFrame stamp
       -- Advance physics, then draw.
       current <- readIORef state.player
       let moved = integrate (min 0.05 dt) current

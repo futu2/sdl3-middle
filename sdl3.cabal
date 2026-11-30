@@ -184,6 +184,7 @@ test-suite sdl3-test
   build-depends:
       HUnit
     , base
+    , bytestring
     , directory
     , sdl3
   default-language: GHC2021

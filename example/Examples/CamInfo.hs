@@ -8,7 +8,7 @@ import Data.Text qualified as Text
 import qualified System.IO
 
 import Examples.Common qualified as C
-import Examples.Common (AppEnv (..))
+import Examples.Common ()
 
 import SDL3.High
 
