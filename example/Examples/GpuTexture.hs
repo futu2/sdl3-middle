@@ -126,6 +126,7 @@ renderOnce device resources pipelineRef = do
             , Gpu.fragmentShader = snd resources.shaders
             , Gpu.vertexStride = 0
             , Gpu.targetFormat = Gpu.RGBA8
+            , Gpu.depthTesting = Gpu.NoDepth
             }
       writeIORef pipelineRef (Just p)
       pure p

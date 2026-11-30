@@ -72,6 +72,7 @@ runUniformTest = do
         , Gpu.fragmentShader = fs
         , Gpu.vertexStride = 12
         , Gpu.targetFormat = Gpu.RGBA8
+            , Gpu.depthTesting = Gpu.NoDepth
         }
   command <- Gpu.acquireCommandBuffer device
   -- Push the tint before the draw; it applies to what follows.

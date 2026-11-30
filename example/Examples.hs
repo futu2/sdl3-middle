@@ -26,6 +26,7 @@ import Examples.GpuTriangle qualified as GpuTriangle
 import Examples.GpuTexture qualified as GpuTextureEx
 import Examples.GpuCompute qualified as GpuComputeEx
 import Examples.GpuUniform qualified as GpuUniformEx
+import Examples.GpuDepth qualified as GpuDepthEx
 import Examples.Demo01Snake qualified as DemoSnake
 import Examples.Audio01SimplePlayback qualified as AudioSimplePlayback
 import Examples.Audio02SimplePlaybackCallback qualified as AudioCallback
@@ -71,6 +72,7 @@ examples =
   , ("gpu-texture", GpuTextureEx.example)
   , ("gpu-compute", GpuComputeEx.example)
   , ("gpu-uniform", GpuUniformEx.example)
+  , ("gpu-depth", GpuDepthEx.example)
   , ("demo/woodeneye-008", DemoWoodeneye.example)
   , ("demo/infinite-monkeys", DemoMonkeys.example)
   , ("demo/bytepusher", DemoBytepusher.example)

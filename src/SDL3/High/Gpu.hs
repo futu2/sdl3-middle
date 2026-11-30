@@ -47,6 +47,12 @@ module SDL3.High.Gpu
   , RenderPass
   , beginRenderPass
   , endRenderPass
+  , DepthTexture
+  , depthTextureHandle
+  , createDepthTexture
+  , DepthTarget (..)
+  , DepthTesting (..)
+  , beginRenderPassWithDepth
   , clearColour
 
     -- * Shader formats
@@ -452,6 +458,8 @@ data PipelineSpec = PipelineSpec
     vertexStride :: !Int
   , -- | The format of the texture this pipeline renders into.
     targetFormat :: !TextureFormat
+  , -- | Whether this pipeline tests against a depth buffer.
+    depthTesting :: !DepthTesting
   }
 
 -- | Build a graphics pipeline for a triangle list with one vertex attribute.
@@ -527,8 +535,8 @@ createGraphicsPipeline (Device device) spec =
                 , SDL.front_stencil_state = noStencil
                 , SDL.compare_mask = 0
                 , SDL.write_mask = 0
-                , SDL.enable_depth_test = 0
-                , SDL.enable_depth_write = 0
+                , SDL.enable_depth_test = if spec.depthTesting == DepthTestLess then 1 else 0
+                , SDL.enable_depth_write = if spec.depthTesting == DepthTestLess then 1 else 0
                 , SDL.enable_stencil_test = 0
                 , SDL.padding1 = 0
                 , SDL.padding2 = 0
@@ -538,8 +546,12 @@ createGraphicsPipeline (Device device) spec =
               SDL.SDL_GPUGraphicsPipelineTargetInfo
                 { SDL.color_target_descriptions = constPtr targetDescPtr
                 , SDL.num_color_targets = 1
-                , SDL.depth_stencil_format = SDL.SDL_GPU_TEXTUREFORMAT_D16_UNORM
-                , SDL.has_depth_stencil_target = 0
+                , SDL.depth_stencil_format =
+                    if spec.depthTesting == DepthTestLess
+                      then SDL.SDL_GPU_TEXTUREFORMAT_D32_FLOAT
+                      else SDL.SDL_GPU_TEXTUREFORMAT_D16_UNORM
+                , SDL.has_depth_stencil_target =
+                    if spec.depthTesting == DepthTestLess then 1 else 0
                 , SDL.padding1 = 0
                 , SDL.padding2 = 0
                 , SDL.padding3 = 0
@@ -1230,3 +1242,88 @@ mulMat4 (Mat4 a) (Mat4 b) = Mat4 (zipWith combine [0 .. 15] (cycle [0 .. 15]))
 -- better off declaring only that.
 graphicsStorageReadFlags :: BufferFlags
 graphicsStorageReadFlags = BufferFlags SDL.SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ
+
+-- | A depth texture, drawn against for correct occlusion.
+newtype DepthTexture = DepthTexture (Ptr SDL.SDL_GPUTexture)
+
+-- | The raw depth texture pointer.
+depthTextureHandle :: DepthTexture -> Ptr SDL.SDL_GPUTexture
+depthTextureHandle (DepthTexture ptr) = ptr
+
+-- | Create a depth texture for a render pass.
+--
+-- @D32_FLOAT@ is the format the examples use: 32 bits of float depth, no
+-- stencil, which is the most precise option a graphics pipeline can target and
+-- the simplest to reason about.
+createDepthTexture :: Device -> Int -> Int -> IO DepthTexture
+createDepthTexture (Device device) w h =
+  alloca \infoPtr -> do
+    poke infoPtr
+      SDL.SDL_GPUTextureCreateInfo
+        { SDL.type' = SDL.SDL_GPU_TEXTURETYPE_2D
+        , SDL.format = SDL.SDL_GPU_TEXTUREFORMAT_D32_FLOAT
+        , SDL.usage = SDL.SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET
+        , SDL.width = fromIntegral w
+        , SDL.height = fromIntegral h
+        , SDL.layer_count_or_depth = 1
+        , SDL.num_levels = 1
+        , SDL.sample_count = SDL.SDL_GPU_SAMPLECOUNT_1
+        , SDL.props = 0
+        }
+    DepthTexture <$> (SDL.createGPUTextureSafe device (constPtr infoPtr) >>= checkPtr "SDL_CreateGPUTexture")
+
+-- | A render pass that also writes depth.
+data DepthTarget = DepthTarget
+  { -- | The depth texture to write.
+    depthTexture :: !DepthTexture
+  , -- | What to clear depth to; usually 1.0, the far plane.
+    clearDepth :: !Float
+  , -- | Keep the previous depth contents instead of clearing.
+    keepDepth :: !Bool
+  }
+
+-- | Begin a render pass with both a colour target and a depth target.
+--
+-- The pipeline drawn into this pass must have been created with
+-- 'DepthTesting' enabled, or the depth target is ignored.
+beginRenderPassWithDepth :: CommandBuffer -> ColorTarget -> DepthTarget -> IO RenderPass
+beginRenderPassWithDepth (CommandBuffer cmd) colorTarget depthTarget =
+  alloca \colorPtr ->
+    alloca \depthPtr -> do
+      pokeColorTargetInfo colorPtr colorTarget
+      pokeDepthTargetInfo depthPtr depthTarget
+      pass <-
+        SDL.beginGPURenderPassSafe
+          cmd
+          (constPtr colorPtr)
+          1
+          (constPtr depthPtr)
+      RenderPass <$> checkPtr "SDL_BeginGPURenderPass" pass
+
+-- | Marshal one depth target descriptor.
+pokeDepthTargetInfo :: Ptr SDL.SDL_GPUDepthStencilTargetInfo -> DepthTarget -> IO ()
+pokeDepthTargetInfo ptr target = do
+  poke ptr
+    SDL.SDL_GPUDepthStencilTargetInfo
+      { SDL.texture = depthTextureHandle target.depthTexture
+      , SDL.clear_depth = realToFrac target.clearDepth
+      , SDL.load_op =
+          if target.keepDepth
+            then SDL.SDL_GPU_LOADOP_LOAD
+            else SDL.SDL_GPU_LOADOP_CLEAR
+      , SDL.store_op = SDL.SDL_GPU_STOREOP_STORE
+      , SDL.stencil_load_op = SDL.SDL_GPU_LOADOP_DONT_CARE
+      , SDL.stencil_store_op = SDL.SDL_GPU_STOREOP_DONT_CARE
+      , SDL.cycle = 0
+      , SDL.clear_stencil = 0
+      , SDL.mip_level = 0
+      , SDL.layer = 0
+      }
+
+-- | Whether a pipeline tests and writes depth.
+data DepthTesting
+  = -- | No depth buffer: whatever draws last wins.
+    NoDepth
+  | -- | Test against the depth buffer and write to it, so nearer geometry occludes.
+    DepthTestLess
+  deriving stock (Eq, Ord, Show, Enum, Bounded)

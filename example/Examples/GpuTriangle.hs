@@ -115,6 +115,7 @@ renderOnce device vs fs vertices target pipelineRef = do
             , Gpu.fragmentShader = fs
             , Gpu.vertexStride = 12
             , Gpu.targetFormat = Gpu.RGBA8
+            , Gpu.depthTesting = Gpu.NoDepth
             }
       writeIORef pipelineRef (Just p)
       pure p
