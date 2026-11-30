@@ -22,6 +22,7 @@ module SDL3.High
   , module SDL3.High.Pen
   , module SDL3.High.Power
   , module SDL3.High.Key
+  , module SDL3.High.Gpu
   , module SDL3.High.Init
   , module SDL3.High.Render
   , module SDL3.High.Storage
@@ -48,6 +49,7 @@ import SDL3.High.Locale
 import SDL3.High.Pen
 import SDL3.High.Power
 import SDL3.High.Key
+import SDL3.High.Gpu
 import SDL3.High.Init
 import SDL3.High.Internal (SdlException (..), sdlExceptionMessage)
 import SDL3.High.Render

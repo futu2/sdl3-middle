@@ -34,6 +34,7 @@ library
       SDL3.High.Events
       SDL3.High.Gamepad
       SDL3.High.Geometry
+      SDL3.High.Gpu
       SDL3.High.Init
       SDL3.High.Internal
       SDL3.High.Joystick
@@ -94,6 +95,8 @@ executable sdl3
       Examples.Audio05PlanarData
       Examples.Common
       Examples.Demo01Snake
+      Examples.Demo03InfiniteMonkeys
+      Examples.GpuInfo
       Examples.Input01JoystickPolling
       Examples.Input02JoystickEvents
       Examples.Input03GamepadPolling

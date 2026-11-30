@@ -15,7 +15,6 @@ import Data.IORef (IORef, newIORef, readIORef, writeIORef)
 import Data.Text qualified as Text
 
 import Examples.Common qualified as C
-import Examples.Common (Env (..))
 
 import SDL3.High
 
@@ -26,8 +25,7 @@ sampleRate :: Float
 sampleRate = 8000
 
 data State = State
-  { stream :: !Stream
-  , emitted :: IORef Int
+  { emitted :: IORef Int
   }
 
 example :: C.Example
@@ -52,7 +50,7 @@ example =
              queueSamples s generated
              writeIORef counter ((start + need) `mod` 8000))
       resumeStream stream
-      pure (State stream counter))
+      pure (State counter))
     (\_ state _ -> pure state)
     \env state -> do
       emitted <- readIORef state.emitted
