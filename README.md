@@ -88,6 +88,12 @@ construction side, because the config's type is known from `withWindow`.
 | `SDL3.High.Storage` | save data in the platform's user directory |
 | `SDL3.High.Surface` | CPU pixel buffers, filling, BMP I/O, reading the screen back |
 | `SDL3.High.Time` | `now`, `nanosSince`, `limitFrameRate`, sleeping, unit conversions |
+| `SDL3.High.Pen` | pen devices: position, pressure, tilt, rotation, buttons |
+| `SDL3.High.Camera` | camera devices, formats, frame acquisition |
+| `SDL3.High.Async` | background file loading on the `async` package |
+| `SDL3.High.Gpu` | GPU devices, shaders, pipelines, textures, compute, depth |
+| `SDL3.High.Gpu.Shaders` | the SPIR-V modules the GPU examples use |
+
 
 ## Events
 
@@ -274,6 +280,142 @@ withRenderer window \renderer -> do
 `readPixel` reads the current target back — useful for screenshots and tests,
 though it synchronises with the GPU, so keep it out of the frame loop.
 
+
+
+## GPU compute and rendering
+
+`SDL3.High.Gpu` wraps SDL3's GPU API: devices, shader modules, graphics and
+compute pipelines, storage buffers, textures, samplers, pushed uniforms, depth
+buffers and offscreen readback. It is a separate layer from the 2D renderer and
+is not an extension of it.
+
+The overall shape of a frame is fixed:
+
+```haskell
+withDevice \device -> do
+  claimWindow device window
+  command <- acquireCommandBuffer device
+  image <- acquireSwapchain command window
+  case image of
+    Nothing -> submitCommandBuffer command         -- window minimised
+    Just swapchain -> do
+      pass <- beginRenderPass command
+        ColorTarget { target = swapchain.texture
+                    , clear = Just (0.1, 0.1, 0.15, 1)
+                    , keepContents = False }
+      bindPipeline pass pipeline
+      bindVertexBuffer pass mesh
+      drawPrimitives pass 3
+      endRenderPass pass
+      submitCommandBuffer command
+```
+
+Nothing happens on the GPU until `submitCommandBuffer`. A command buffer is the
+unit of work, and the draw calls in it are only recorded, not executed.
+
+### Shaders are authored to SDL's set layout
+
+SPIR-V shaders must follow a fixed binding convention, and getting it wrong does
+not produce an error — it produces a draw that silently outputs nothing. For
+vertex shaders, set 0 holds samplers, storage textures and storage buffers in
+that order, and set 1 holds uniform data. Fragment shaders use set 2 and set 3.
+The first resource in a set is binding 0, and there are no gaps.
+
+The counts you pass to `createShader` are not bookkeeping: SDL allocates
+exactly that many descriptors:
+
+```haskell
+vertex <- createShader device VertexStage spirv
+  ShaderBindings { samplers = 0, storageTextures = 0
+                 , storageBuffers = 1, uniformBuffers = 1 }
+```
+
+Declaring `storageBuffers = 0` while the shader reads a storage buffer makes
+every draw using that shader come out empty, with no error from SDL. This was a
+real bug in this library, and it is the single easiest way to lose an afternoon.
+
+### Uniforms are pushed, not bound
+
+There is no uniform buffer to bind. Values are pushed onto the command buffer
+and apply to the draws that follow:
+
+```haskell
+pushVertexUniforms command 0 (mat4Bytes (projective `mulMat4` view))
+```
+
+There are four uniform slots per stage. The payload must follow std140 layout,
+so `vec3` and `vec4` fields are 16-byte aligned. `Mat4`, `identity4`,
+`perspective4`, `lookAt4` and `mulMat4` are there for the usual camera maths;
+`Mat4` is column-major, which is what GLSL's `mat4` is.
+
+### Compute needs three calls, not two
+
+A compute pass declares which resources may be written, and then a separate
+call says which buffer occupies which binding. Skipping the second leaves the
+shader reading an unbound slot:
+
+```haskell
+pass <- beginComputePass command buffer
+bindComputePipeline pass pipeline
+bindComputeStorageBuffers pass 0 [buffer]   -- easy to forget, silent if missing
+dispatchCompute pass (count `div` 64 + 1)
+endComputePass pass
+```
+
+SDL keeps compute pipelines separate from graphics ones: there is no
+`SDL_GPU_SHADERSTAGE_COMPUTE`, and `SDL_GPUComputePipelineCreateInfo` carries
+the dispatch dimensions instead of a stage.
+
+### Depth testing changes what you see
+
+`DepthTesting` on a `PipelineSpec` decides whether a pipeline tests against the
+depth texture passed to `beginRenderPassWithDepth`. The pipeline and the pass
+have to agree: enabling depth on the pipeline but passing no depth target means
+the setting is ignored.
+
+### Reading results back
+
+`readTexture` and `readStorageBuffer` are how you check what the GPU actually
+produced rather than assuming:
+
+```haskell
+pixels <- readTexture device target width height
+saveTexturePpm device target width height "out.ppm"
+```
+
+Both synchronise with the GPU, so they belong in tests and screenshots, not in a
+frame loop. PPM is used for diagnostics because it has no channel-order
+ambiguity — the header says `P6` and the body is three bytes per pixel, red
+first. BMP round-trips through an SDL surface involve both a format conversion
+and a channel reorder, which is one variable too many when the question is
+"did the draw happen?".
+
+### Two numeric traps
+
+**`Float` is not enough for world-scale coordinates.** A `Float` has 24 bits of
+mantissa; at `4e8` its precision is about 32 units. A depth range spanning
+`1e6` to `1e10` then quantises every vertex to the same depth and the geometry
+is clipped away entirely, again with no error. Keeping scene coordinates within
+a few thousand units, or computing positions in `Double` and passing coordinates
+relative to the camera, avoids it.
+
+**Vertex counts come first.** SDL's signature is
+`(num_vertices, num_instances, first_vertex, first_instance)`. Passing a
+`(first, count)` pair the other way round asks the GPU for zero vertices and
+draws nothing, silently. `drawPrimitives` takes just the vertex count for this
+reason, and `drawPrimitivesInstances` / `drawPrimitivesInstanced` spell out the
+full argument list where instancing is actually wanted.
+
+### Seeing it work
+
+The GPU examples verify themselves by reading pixels back and printing them, so
+`nix run .#sdl3 -- gpu-depth` prints the overlapping centre with and without
+depth testing rather than only opening a window:
+
+```
+GPU: overlap centre without depth = (25,51,255); with depth = (255,51,25)
+```
+
 ## Idiomatic API design
 
 This library sits above `sdl3-bindgen-sys`, which is a faithful transcription of
@@ -397,8 +539,9 @@ What the loop gives you, without the boilerplate:
 
 ## Ported SDL3 examples
 
-SDL ships 38 examples. Ones that this library's API can express today have been
-ported as modules under `example/Examples/`; they share one executable:
+SDL ships 40 examples. 39 of them are ported as modules under
+`example/Examples/`, plus a few diagnostics of this library's own; they all
+share one executable:
 
 ```sh
 nix run .#sdl3                # list what is available
@@ -438,9 +581,22 @@ The ported set:
 | `misc/clipboard` | reading and writing the clipboard |
 | `misc/locale` | choosing a language from the user's preferences |
 | `misc/dialog` | a native file picker |
-| **storage and audio** | |
 | `storage/user` | saving to the user data directory off the main thread |
+| **audio** | |
 | `audio/simple-playback` | generating and queueing a sine wave |
+| `audio/streaming-playback` | feeding a stream from a callback |
+| `audio/audio-capture` | recording from the default input |
+| `audio/audio-processing` | shaping samples before playback |
+| **pen, camera, asyncio** | |
+| `pen/drawing-lines` | pressure- and tilt-driven strokes |
+| `camera/read-and-draw` | the first camera's frames, drawn each tick |
+| `asyncio/load-bitmaps` | loading files off the main thread |
+| **gpu** | |
+| `gpu-triangle` | SPIR-V shaders, a pipeline, a vertex buffer and a draw |
+| `gpu-texture` | uploading a texture and sampling it in a fragment shader |
+| `gpu-uniform` | pushing a camera matrix from the CPU |
+| `gpu-compute` | a compute pipeline doubling a storage buffer |
+| `gpu-depth` | depth testing, contrasted against no depth buffer |
 
 ### Coverage
 
@@ -460,7 +616,7 @@ nix run .#sdl3 -- demo/snake    # run one
 | `misc/` | 4 of 4 |
 | `demo/` | 4 of 4 |
 | `storage/`, `pen/`, `asyncio/`, `camera/` | 1 of 1 each |
-| `gpu/` | 0 of 1 — see below |
+| `gpu/` | 0 of 1 — the API is there, the demo is not |
 
 Three of these needed a workaround worth knowing about:
 
@@ -471,12 +627,15 @@ even though the device opened and reported `PermissionApproved`. Requesting
 `RGB888` makes the device stream raw pixels. `openCameraWithFormat` exists for
 exactly this, and `camera/read-and-draw` uses it.
 
-**GPU is availability only.** `SDL3.High.Gpu` reports which drivers SDL can
-reach and whether a device opens (`DRIVERS=vulkan CREATED=True` on this
-machine), but the rendering API — pipelines, command buffers, render and
-compute passes, shader modules — is not wrapped. `gpu/01-orbital-simulation`
-is therefore not ported. That is 95 functions and 49 structs, a graphics layer
-in its own right rather than an extension of the 2D renderer.
+**GPU rendering is wrapped, but `gpu/01-orbital-simulation` is not ported.** The
+GPU layer covers devices, shader modules, graphics and compute pipelines,
+storage buffers, textures, samplers, pushed uniforms and depth buffers, and the
+examples in `gpu-triangle`, `gpu-texture`, `gpu-compute`, `gpu-uniform` and
+`gpu-depth` verify each of those by reading pixels or buffer contents back. The
+orbital simulation itself is missing for a numerical reason rather than a
+missing API: its world coordinates are around `4e8`, where a `Float` has about
+32 units of precision, and the depth range quantises every vertex to the same
+value. The port would need camera-relative coordinates or `Double` positions.
 
 **Examples that load images generate them instead.** The bindings do not
 include SDL_image, so `sample.png` and `gamepad_front.png` are drawn with

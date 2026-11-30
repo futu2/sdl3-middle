@@ -6,6 +6,13 @@ adheres to the [Haskell Package Versioning Policy](https://pvp.haskell.org).
 
 ### Fixed
 
+- `createShader` hard-coded `num_storage_buffers` to zero, so a vertex shader
+  that read a storage buffer drew nothing at all, with no error from SDL. The
+  counts are now explicit in `ShaderBindings`.
+- `drawPrimitives` passed its arguments in the wrong order: SDL takes
+  `(num_vertices, num_instances, first_vertex, first_instance)`, so the old
+  `(first, count)` form asked for zero vertices and, again, drew nothing
+  silently.
 - Event decoding now uses SDL's own `SDL_EVENT_*` constants instead of
   hand-copied integers. This fixes five bugs:
   - every window event was off by two, so `WindowShown`, `WindowHidden`,
@@ -35,8 +42,15 @@ adheres to the [Haskell Package Versioning Policy](https://pvp.haskell.org).
 - All 39 portable programs from SDL's `examples/` directory are now ported and
   verified by running them: 17 renderer, 5 input, 5 audio, 4 misc, 4 demo, and
   one each from storage, pen, asyncio and camera. New modules behind them:
-  `SDL3.High.Pen`, `SDL3.High.Camera`, `SDL3.High.Async`, `SDL3.High.Gpu`
-  (availability only).
+  `SDL3.High.Pen`, `SDL3.High.Camera`, `SDL3.High.Async`, `SDL3.High.Gpu`.
+- `SDL3.High.Gpu` now wraps SDL3's GPU API rather than only probing it:
+  devices, window claim, swap chains, SPIR-V shader modules, graphics and
+  compute pipelines, vertex and storage buffers, textures, samplers, pushed
+  uniforms, depth buffers, and offscreen readback. Five examples
+  (`gpu-triangle`, `gpu-texture`, `gpu-uniform`, `gpu-compute`, `gpu-depth`)
+  verify the pieces by reading pixels or buffer contents back.
+- `SDL3.High.Gpu.Shaders` holds the SPIR-V modules, with the GLSL that
+  produced them above each array so they can be regenerated.
 - `Camera.acquireFrame` now works against a real device. The cause was not
   hardware: a UVC camera defaults to `MJPG`, and SDL's V4L2 backend hands those
   frames through compressed, so a caller that uploads the surface sees nothing.
