@@ -28,6 +28,10 @@ module SDL3.High.App
   ( -- * Description
     App (..)
   , AppEnv (..)
+  , AppM
+  , AppT
+  , runAppT
+  , runAppM
   , defaultConfig
 
     -- * Running
@@ -55,6 +59,7 @@ import Data.Text (Text)
 import Prelude hiding (init)
 
 import SDL3.High.Events (Event (..), isKey, pollEvents)
+import SDL3.High.App.Env (AppEnv (..))
 import SDL3.High.Geometry (Size (..))
 import SDL3.High.Init
   ( AppMetadata (..)
@@ -65,6 +70,7 @@ import SDL3.High.Init
   , withSdl
   )
 import SDL3.High.Key (Key, pattern KeyEscape)
+import SDL3.High.App.Types (AppM, AppT, getState, putState, runAppT)
 import SDL3.High.Render (Renderer, present, setLogicalSize, withRenderer)
 import SDL3.High.Time qualified as Time
 import SDL3.High.Window (Window, WindowConfig (..), defaultWindowConfig, flagResizable, withWindow)
@@ -85,18 +91,6 @@ atMost fps
   | fps <= 0 = unlimited
   | otherwise = FrameRate (Just fps)
 
--- | What 'runApp' provides to an application's callbacks.
-data AppEnv = AppEnv
-  { -- | The window being drawn into.
-    window :: Window
-  , -- | The renderer for that window, with its logical size already set.
-    renderer :: Renderer
-  , -- | The version of SDL in use, for diagnostics.
-    sdlVersion :: Version
-  , -- | Set this to make the loop exit at the next frame boundary.
-    quitRequested :: IORef Bool
-  }
-
 -- | An application: its startup state, and how it responds each frame.
 --
 -- The @state@ type is whatever the application needs. It is threaded through
@@ -113,8 +107,12 @@ data App state = App
     appInit :: AppEnv -> IO state
   , -- | Handle one event, returning the possibly updated state.
     appEvent :: AppEnv -> state -> Event -> IO state
-  , -- | Draw one frame.
-    appFrame :: AppEnv -> state -> IO ()
+  , -- | Draw one frame, returning the possibly updated state.
+    --
+    -- A frame that only draws returns its argument unchanged; a frame that
+    -- advances an animation returns the new state, which is what lets time-based
+    -- motion live here rather than in an 'IORef'.
+    appFrame :: AppEnv -> state -> IO state
   , -- | SDL subsystems to bring up, in addition to video and events.
     --
     -- Audio, gamepads and joysticks each need their subsystem initialised
@@ -139,7 +137,7 @@ defaultConfig initialState =
     , appResizable = True
     , appInit = \_ -> pure initialState
     , appEvent = \_ state _ -> pure state
-    , appFrame = \_ _ -> pure ()
+    , appFrame = \_ state -> pure state
     , appSubsystems = []
     , appFrameRate = atMost 60
     , appDuration = Nothing
@@ -165,6 +163,54 @@ isQuitEvent _ = False
 
 escapeKey :: Key
 escapeKey = KeyEscape
+
+-- | An application whose callbacks run in 'AppM'.
+--
+-- Same loop, same guarantees, but the callbacks read the environment and the
+-- state as effects instead of taking them as arguments:
+--
+-- > main :: IO ()
+-- > main = runAppM
+-- >   (defaultConfig {appTitle = "bounce"})
+-- >   (pure (World (FPoint 100 100) (FPoint 120 90)))
+-- >   react
+-- >   frame
+-- >
+-- > react :: Event -> AppM World ()
+-- > react = \case
+-- >   KeyDown k | isKey k KeySpace -> modifyState jump
+-- >   _ -> pure ()
+-- >
+-- > frame :: AppM World ()
+-- > frame = do
+-- >   renderer <- rendererOf
+-- >   world <- getState
+-- >   liftApp (draw renderer world)
+--
+-- The quit keys are handled by the loop itself, so @react@ does not have to
+-- check for them.
+runAppM
+  :: App state
+  -- ^ The description, minus the callbacks.
+  -> AppM state ()
+  -- ^ Produce the initial state.
+  -> (Event -> AppM state ())
+  -- ^ Handle one event.
+  -> AppM state ()
+  -- ^ Draw one frame, updating the state if the frame advances anything.
+  -> IO ()
+runAppM description initialise react frame =
+  runApp description
+    { appInit = \env -> do
+        (state, _) <- runAppT (initialise >> getState) env (error "runAppM: state read before it was built")
+        pure state
+    , appEvent = \env state event -> do
+        (state', _) <- runAppT (putState state >> react event >> getState) env state
+        pure state'
+    , appFrame = \env state -> do
+        (state', _) <- runAppT (putState state >> frame >> getState) env state
+        pure state'
+    }
 
 -- | Run an application until it quits.
 runApp :: App state -> IO ()
@@ -206,14 +252,14 @@ loop env app startedAt state = do
   if askedToQuit
     then pure ()
     else do
-      app.appFrame env state'
+      state'' <- app.appFrame env state'
       present env.renderer
       elapsed <- Time.nanosSince frameStart
       case app.appFrameRate of
         FrameRate Nothing -> pure ()
         FrameRate (Just fps) -> Time.limitFrameRate fps elapsed
       stillRunning <- withinDuration app startedAt
-      when stillRunning (loop env app startedAt state')
+      when stillRunning (loop env app startedAt state'')
 
 -- | Has a bounded run used up its time?
 withinDuration :: App state -> Time.Nanos -> IO Bool

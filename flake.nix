@@ -119,6 +119,7 @@
             "text"
             "time"
             "deepseq"
+            "mtl"
           ];
           default-extensions = [
             "BlockArguments"

@@ -25,6 +25,8 @@ library
       SDL3
       SDL3.High
       SDL3.High.App
+      SDL3.High.App.Env
+      SDL3.High.App.Types
       SDL3.High.Async
       SDL3.High.Audio
       SDL3.High.Camera
@@ -79,6 +81,7 @@ library
     , base
     , bytestring
     , deepseq
+    , mtl
     , sdl3-bindgen-sys
     , text
     , time

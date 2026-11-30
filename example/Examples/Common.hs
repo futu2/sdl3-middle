@@ -18,6 +18,7 @@ module Examples.Common
   , mkExample
   , mkExampleWith
   , mkExampleIn
+  , mkExampleM
 
     -- * Re-exported from the library
   , AppEnv (..)
@@ -108,8 +109,7 @@ mkExampleIn
 mkExampleIn extraSubsystems title_ size_ onInit_ onEvent_ onFrame_ =
   build extraSubsystems title_ size_ onInit_ onEvent_ onFrame_
 
--- | The shared implementation: hold the example's state in a reference so
--- either callback can replace it, then hand the work to 'runApp'.
+-- | The shared implementation: hand the callbacks straight to 'runApp'.
 build
   :: [Subsystem]
   -> Text
@@ -129,16 +129,9 @@ build subsystemsOfArg exampleTitle logicalSize onInit onEvent onFrame =
             { appTitle = exampleTitle
             , appSize = logicalSize
             , appResizable = True
-            , appInit = \env -> newIORef =<< onInit env
-            , appEvent = \env ref event -> do
-                state <- readIORef ref
-                state' <- onEvent env state event
-                writeIORef ref state'
-                pure ref
-            , appFrame = \env ref -> do
-                state <- readIORef ref
-                state' <- onFrame env state
-                writeIORef ref state'
+            , appInit = onInit
+            , appEvent = onEvent
+            , appFrame = onFrame
             , appSubsystems = subsystemsOf
             , appFrameRate = atMost 60
             -- The C examples run until the user closes them, so does this.
@@ -187,3 +180,36 @@ checkerTexture renderer width height = do
   tex <- createTexture renderer rgba8888 TextureStatic (Size (fromIntegral width) (fromIntegral height))
   updateTexture tex (Rect 0 0 (fromIntegral width) (fromIntegral height)) pixels (width * 4)
   pure tex
+
+-- | Build an example whose callbacks run in 'AppM'.
+--
+-- This is the preferred form for anything with more than a token of state: the
+-- callbacks read the environment and the state as effects instead of taking
+-- them as arguments.
+mkExampleM
+  :: Text
+  -> Size
+  -> AppM state ()
+  -- ^ Initialise the state.
+  -> (Event -> AppM state ())
+  -- ^ Handle one event.
+  -> AppM state ()
+  -- ^ Draw one frame.
+  -> Example
+mkExampleM exampleTitle logicalSize onInit onEvent onFrame =
+  (mkExample exampleTitle logicalSize (\_ -> pure ()) (\_ s _ -> pure s) (\_ s -> pure s))
+    { run = runAppM described onInit onEvent onFrame
+    }
+ where
+  described =
+    App
+      { appTitle = exampleTitle
+      , appSize = logicalSize
+      , appResizable = True
+      , appInit = \_ -> error "mkExampleM builds the state through runAppM"
+      , appEvent = \_ s _ -> pure s
+      , appFrame = \_ s -> pure s
+      , appSubsystems = [Video, Events]
+      , appFrameRate = atMost 60
+      , appDuration = Nothing
+      }
