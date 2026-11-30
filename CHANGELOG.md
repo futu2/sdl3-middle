@@ -32,6 +32,19 @@ adheres to the [Haskell Package Versioning Policy](https://pvp.haskell.org).
 
 ### Added
 
+- All 39 portable programs from SDL's `examples/` directory are now ported and
+  verified by running them: 17 renderer, 5 input, 5 audio, 4 misc, 4 demo, and
+  one each from storage, pen, asyncio and camera. New modules behind them:
+  `SDL3.High.Pen`, `SDL3.High.Camera`, `SDL3.High.Async`, `SDL3.High.Gpu`
+  (availability only).
+- `Camera.acquireFrame` now works against a real device. The cause was not
+  hardware: a UVC camera defaults to `MJPG`, and SDL's V4L2 backend hands those
+  frames through compressed, so a caller that uploads the surface sees nothing.
+  `openCameraWithFormat` lets a caller ask for `RGB888` and get raw pixels.
+- `SDL3.High.Async` is built on the `async` package rather than wrapping SDL's
+  async IO queue: no callback to marshal, no shared counter, and cancellation
+  is ordinary `cancel`.
+
 - New `SDL3.High.Audio` module: `Spec` describes a stream's format,
   `withPlaybackStream`/`openPlaybackStream` open one against the default
   device, `queueSamples` appends float samples without blocking, and

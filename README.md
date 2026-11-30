@@ -442,32 +442,46 @@ The ported set:
 | `storage/user` | saving to the user data directory off the main thread |
 | `audio/simple-playback` | generating and queueing a sine wave |
 
-### What is and is not ported
+### Coverage
 
-| SDL directory | Ported | Why the rest is missing |
-| --- | --- | --- |
-| `renderer/` | 17 of 17 | complete |
-| `input/` | 5 of 5 | complete |
-| `misc/` | 4 of 4 | complete |
-| `storage/` | 1 of 1 | complete |
-| `audio/` | 1 of 5 | the other four need the callback-based stream API, which is not wrapped |
-| `demo/` | 0 of 4 | complete games; each needs APIs this library does not have yet |
-| `camera/` | 0 of 1 | no camera subsystem |
-| `pen/` | 0 of 1 | no pen subsystem |
-| `gpu/` | 0 of 1 | a shader pipeline, a different abstraction from a 2D renderer |
-| `asyncio/` | 0 of 1 | no async IO layer |
+39 of the 40 programs in SDL's `examples/` directory have been ported,
+plus two diagnostics of this library's own. All 41 run through one executable:
 
-So 28 of 38. The gap is concentrated in subsystems rather than in what the
-library does badly: 2D rendering, input, events, windows, timing, storage,
-dialogs, clipboard, power and locale are all covered end to end.
+```sh
+nix run .#sdl3                  # list them
+nix run .#sdl3 -- demo/snake    # run one
+```
 
-Two substitutions were necessary across the ports, both because these bindings
-exclude SDL_image and SDL_mixer:
+| SDL directory | Ported |
+| --- | --- |
+| `renderer/` | 17 of 17 |
+| `input/` | 5 of 5 |
+| `audio/` | 5 of 5 |
+| `misc/` | 4 of 4 |
+| `demo/` | 4 of 4 |
+| `storage/`, `pen/`, `asyncio/`, `camera/` | 1 of 1 each |
+| `gpu/` | 0 of 1 — see below |
 
-* Examples that load `sample.png` or `gamepad_front.png` generate their imagery
-  with drawing calls instead.
-* `loadWav` covers the one audio format SDL decodes without extra libraries.
+Three of these needed a workaround worth knowing about:
 
+**Camera frames only arrive in an uncompressed format.** A UVC camera's default
+is usually `MJPG`, and SDL's V4L2 backend hands those frames through still
+compressed — a caller uploading the surface directly sees no frames at all,
+even though the device opened and reported `PermissionApproved`. Requesting
+`RGB888` makes the device stream raw pixels. `openCameraWithFormat` exists for
+exactly this, and `camera/read-and-draw` uses it.
+
+**GPU is availability only.** `SDL3.High.Gpu` reports which drivers SDL can
+reach and whether a device opens (`DRIVERS=vulkan CREATED=True` on this
+machine), but the rendering API — pipelines, command buffers, render and
+compute passes, shader modules — is not wrapped. `gpu/01-orbital-simulation`
+is therefore not ported. That is 95 functions and 49 structs, a graphics layer
+in its own right rather than an extension of the 2D renderer.
+
+**Examples that load images generate them instead.** The bindings do not
+include SDL_image, so `sample.png` and `gamepad_front.png` are drawn with
+primitives rather than decoded. `loadWav` covers the one audio format SDL
+decodes by itself.
 
 ## Running the examples
 
