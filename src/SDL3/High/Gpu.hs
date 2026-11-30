@@ -64,12 +64,19 @@ module SDL3.High.Gpu
   , bindVertexBuffer
   , drawPrimitives
   , drawPrimitivesInstanced
+  , waitForGPUIdle
   , GpuTexture
   , gpuTextureHandle
   , createRenderTexture
   , readTexture
   , saveTextureBmp
   , saveTexturePpm
+  , Sampler
+  , Filter (..)
+  , AddressMode (..)
+  , createSampler
+  , bindFragmentTexture
+  , writeTexture
   , TextureFormat (..)
 
     -- * Escape hatches
@@ -722,3 +729,124 @@ saveTexturePpm device texture w h path = do
           ]
       header = ByteString.pack (map (fromIntegral . fromEnum) ("P6\n" <> show w <> " " <> show h <> "\n255\n"))
   ByteString.writeFile path (header <> rgb)
+
+-- | A sampler: how a texture is read during drawing.
+newtype Sampler = Sampler (Ptr SDL.SDL_GPUSampler)
+
+-- | How to filter a texture when it is minified or magnified.
+data Filter
+  = -- | Blend neighbouring texels; the usual choice for images.
+    Linear
+  | -- | Take the nearest texel; crisp and cheap.
+    Nearest
+  deriving stock (Eq, Ord, Show, Enum, Bounded)
+
+filterValue :: Filter -> SDL.SDL_GPUFilter
+filterValue filter_ = case filter_ of
+  Linear -> SDL.SDL_GPU_FILTER_LINEAR
+  Nearest -> SDL.SDL_GPU_FILTER_NEAREST
+
+-- | What to do when a texture coordinate falls outside @[0, 1]@.
+data AddressMode
+  = -- | Repeat the texture.
+    Repeat
+  | -- | Clamp to the edge texel.
+    ClampToEdge
+  deriving stock (Eq, Ord, Show, Enum, Bounded)
+
+addressValue :: AddressMode -> SDL.SDL_GPUSamplerAddressMode
+addressValue mode = case mode of
+  Repeat -> SDL.SDL_GPU_SAMPLERADDRESSMODE_REPEAT
+  ClampToEdge -> SDL.SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE
+
+-- | Create a sampler.
+--
+-- Mipmapping and aniso are off: this is the plain bilinear sampler that a 2D
+-- draw needs. Turning them on is a matter of filling in the same structure.
+createSampler :: Device -> Filter -> AddressMode -> IO Sampler
+createSampler (Device device) filter_ address =
+  alloca \infoPtr -> do
+    poke infoPtr
+      SDL.SDL_GPUSamplerCreateInfo
+        { SDL.min_filter = filterValue filter_
+        , SDL.mag_filter = filterValue filter_
+        , SDL.mipmap_mode = SDL.SDL_GPU_SAMPLERMIPMAPMODE_NEAREST
+        , SDL.address_mode_u = addressValue address
+        , SDL.address_mode_v = addressValue address
+        , SDL.address_mode_w = addressValue address
+        , SDL.mip_lod_bias = 0
+        , SDL.max_anisotropy = 0
+        , SDL.compare_op = SDL.SDL_GPU_COMPAREOP_ALWAYS
+        , SDL.min_lod = 0
+        , SDL.max_lod = 1
+        , SDL.enable_anisotropy = 0
+        , SDL.enable_compare = 0
+        , SDL.padding1 = 0
+        , SDL.padding2 = 0
+        , SDL.props = 0
+        }
+    Sampler <$> (SDL.createGPUSamplerSafe device (constPtr infoPtr) >>= checkPtr "SDL_CreateGPUSampler")
+
+-- | Bind a texture and sampler pair for the fragment shader's @binding@ slots.
+bindFragmentTexture :: RenderPass -> Int -> GpuTexture -> Sampler -> IO ()
+bindFragmentTexture (RenderPass pass) slot (GpuTexture texture) (Sampler sampler) =
+  alloca \bindingPtr -> do
+    poke bindingPtr (SDL.SDL_GPUTextureSamplerBinding texture sampler)
+    SDL.bindGPUFragmentSamplersSafe pass (fromIntegral slot) (constPtr bindingPtr) 1
+
+-- | Upload CPU pixels into a texture.
+--
+-- The texture must have been created with 'SAMPLER' usage; this is the
+-- counterpart of 'readTexture' and the way a generated image reaches the GPU.
+writeTexture :: Device -> GpuTexture -> Int -> Int -> ByteString -> IO ()
+writeTexture (Device device) (GpuTexture texture) w h pixels =
+  ByteString.useAsCStringLen pixels \(src, len) ->
+  alloca \transferInfoPtr ->
+  alloca \locationPtr ->
+  alloca \regionPtr -> do
+    let size = w * h * 4
+    poke transferInfoPtr
+      SDL.SDL_GPUTransferBufferCreateInfo
+        { SDL.usage = SDL.SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD
+        , SDL.size = fromIntegral size
+        , SDL.props = 0
+        }
+    transfer <- SDL.createGPUTransferBufferSafe device (constPtr transferInfoPtr) >>= checkPtr "SDL_CreateGPUTransferBuffer"
+    mapped <- SDL.mapGPUTransferBufferSafe device transfer False
+    _ <- checkPtr "SDL_MapGPUTransferBuffer" mapped
+    copyBytes (castPtr mapped) (castPtr src) (min len size)
+    SDL.unmapGPUTransferBufferSafe device transfer
+    command <- acquireCommandBuffer (Device device)
+    copyPass <- SDL.beginGPUCopyPassSafe (commandBufferHandle command)
+    poke locationPtr
+      SDL.SDL_GPUTextureTransferInfo
+        { SDL.transfer_buffer = transfer
+        , SDL.offset = 0
+        , SDL.pixels_per_row = fromIntegral w
+        , SDL.rows_per_layer = fromIntegral h
+        }
+    poke regionPtr
+      SDL.SDL_GPUTextureRegion
+        { SDL.texture = texture
+        , SDL.mip_level = 0
+        , SDL.layer = 0
+        , SDL.x = 0
+        , SDL.y = 0
+        , SDL.z = 0
+        , SDL.w = fromIntegral w
+        , SDL.h = fromIntegral h
+        , SDL.d = 1
+        }
+    SDL.uploadToGPUTextureSafe copyPass (constPtr locationPtr) (constPtr regionPtr) False
+    SDL.endGPUCopyPassSafe copyPass
+    submitCommandBuffer command
+    SDL.waitForGPUIdleSafe device >>= check "SDL_WaitForGPUIdle"
+    SDL.releaseGPUTransferBufferSafe device transfer
+
+-- | Block until the GPU has finished everything submitted so far.
+--
+-- Used after a readback or before tearing a device down; a frame loop would
+-- rely on fences instead.
+waitForGPUIdle :: Device -> IO ()
+waitForGPUIdle (Device device) =
+  SDL.waitForGPUIdleSafe device >>= check "SDL_WaitForGPUIdle"
