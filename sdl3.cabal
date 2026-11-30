@@ -105,6 +105,7 @@ executable sdl3
       Examples.GpuInfo
       Examples.GpuTexture
       Examples.GpuTriangle
+      Examples.GpuUniform
       Examples.Input01JoystickPolling
       Examples.Input02JoystickEvents
       Examples.Input03GamepadPolling

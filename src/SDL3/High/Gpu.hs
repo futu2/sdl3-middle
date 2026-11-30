@@ -75,6 +75,13 @@ module SDL3.High.Gpu
   , bindComputeStorageBuffers
   , dispatchCompute
   , endComputePass
+  , pushVertexUniforms
+  , pushFragmentUniforms
+  , pushComputeUniforms
+  , Mat4
+  , mat4Bytes
+  , identity4
+  , perspective4
   , GpuTexture
   , gpuTextureHandle
   , createRenderTexture
@@ -105,6 +112,8 @@ import Foreign.Storable (peek, poke, pokeElemOff)
 import GHC.Float (castWord32ToFloat)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
+import Data.ByteString.Builder qualified as Builder
+import Data.ByteString.Lazy qualified as Lazy
 import Data.ByteString.Unsafe (unsafeUseAsCStringLen)
 import Foreign.Marshal.Utils (copyBytes)
 import Data.Text (Text)
@@ -1041,3 +1050,64 @@ bindComputeStorageBuffers (ComputePass pass) firstSlot buffers =
       (fromIntegral firstSlot)
       (constPtr arrayPtr)
       (fromIntegral (length buffers))
+
+-- | Push uniform data to the vertex shader's @slot@.
+--
+-- SDL3 has no uniform buffers to bind: uniform values are pushed onto the
+-- command buffer and apply to the draws that follow. The bytes must follow
+-- std140 layout, so @vec3@ and @vec4@ fields are 16-byte aligned.
+pushVertexUniforms :: CommandBuffer -> Int -> ByteString -> IO ()
+pushVertexUniforms (CommandBuffer cmd) slot payload =
+  unsafeUseAsCStringLen payload \(ptr, len) ->
+    SDL.pushGPUVertexUniformDataSafe
+      cmd
+      (fromIntegral slot)
+      (constPtr (castPtr ptr))
+      (fromIntegral len)
+
+-- | Push uniform data to the fragment shader's @slot@.
+pushFragmentUniforms :: CommandBuffer -> Int -> ByteString -> IO ()
+pushFragmentUniforms (CommandBuffer cmd) slot payload =
+  unsafeUseAsCStringLen payload \(ptr, len) ->
+    SDL.pushGPUFragmentUniformDataSafe
+      cmd
+      (fromIntegral slot)
+      (constPtr (castPtr ptr))
+      (fromIntegral len)
+
+-- | Push uniform data to the compute shader's @slot@.
+pushComputeUniforms :: CommandBuffer -> Int -> ByteString -> IO ()
+pushComputeUniforms (CommandBuffer cmd) slot payload =
+  unsafeUseAsCStringLen payload \(ptr, len) ->
+    SDL.pushGPUComputeUniformDataSafe
+      cmd
+      (fromIntegral slot)
+      (constPtr (castPtr ptr))
+      (fromIntegral len)
+
+-- | A 4×4 matrix in the column-major, std140-friendly form a shader expects.
+--
+-- Built from 16 floats laid out column by column, which is what GLSL's
+-- @mat4@ is: the first four values are the first column.
+newtype Mat4 = Mat4 [Float]
+
+-- | Serialise a matrix as the 64 bytes a uniform push takes.
+mat4Bytes :: Mat4 -> ByteString
+mat4Bytes (Mat4 values) =
+  Lazy.toStrict . Builder.toLazyByteString $ mconcat (map Builder.floatLE values)
+
+-- | An identity matrix.
+identity4 :: Mat4
+identity4 = Mat4 [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
+
+-- | A simple perspective projection, for a view looking down -z.
+perspective4 :: Float -> Float -> Float -> Float -> Mat4
+perspective4 fovyRadians aspect near far =
+  let f = 1 / tan (fovyRadians / 2)
+      range = near - far
+   in Mat4
+        [ f / aspect, 0, 0, 0
+        , 0, f, 0, 0
+        , 0, 0, (far + near) / range, -1
+        , 0, 0, (2 * far * near) / range, 0
+        ]
