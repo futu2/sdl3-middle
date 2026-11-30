@@ -24,6 +24,16 @@ adheres to the [Haskell Package Versioning Policy](https://pvp.haskell.org).
 
 ### Added
 
+- New `SDL3.High.Gamepad` module: controllers addressed by role rather than by
+  index. `GamepadId` identifies a pad across reconnections, `withGamepad`
+  opens and closes one, `getAxis`/`getButton` read sticks and buttons with
+  normalised values, and `rumble`/`setLed` drive the hardware. Enumerations
+  cover six axes and 21 buttons, and `gamepadType` reports how SDL classifies
+  the layout.
+- `Events` gained `GamepadAdded`, `GamepadRemoved`, `GamepadButtonEvent` and
+  `GamepadAxisEvent`, so hotplug and input events no longer arrive as `Other`.
+- The `Gamepad` subsystem can now be requested from `withSdl`.
+
 - `SDL3.High.Events` now models the rest of the common event types:
   `TextEditingEvent` (input-method composition, with its selection),
   `FingerDown`/`FingerUp`/`FingerMoved` with normalised coordinates and

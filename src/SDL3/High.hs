@@ -11,6 +11,7 @@ module SDL3.High
   ( module SDL3.High.App
   , module SDL3.High.Color
   , module SDL3.High.Events
+  , module SDL3.High.Gamepad
   , module SDL3.High.Geometry
   , module SDL3.High.Key
   , module SDL3.High.Init
@@ -27,6 +28,7 @@ module SDL3.High
 import SDL3.High.App
 import SDL3.High.Color
 import SDL3.High.Events
+import SDL3.High.Gamepad
 import SDL3.High.Geometry
 import SDL3.High.Key
 import SDL3.High.Init

@@ -56,10 +56,12 @@ import Foreign.Storable (peek)
 import GHC.Records (getField)
 
 import SDL3.High.Geometry (FPoint (..), Point (..))
+import SDL3.High.Gamepad (Axis (..), Button (..), GamepadId (..))
 import SDL3.High.Key (Key (..))
 import SDL3.High.Internal (cbool, peekTextConst, throwSdl)
 import SDL3.High.Window (WindowId (..))
 import SDL3.Sys.Events qualified as SDL
+import SDL3.Sys.Gamepad qualified as SDL.Gamepad
 import SDL3.Sys.Keycode qualified as SDL.Keycode
 import SDL3.Sys.Keyboard qualified as SDL.Keyboard
 import SDL3.Sys.Mouse qualified as SDL.Mouse
@@ -204,6 +206,15 @@ data Event
     DropReceived DropPosition DropData
   | -- | A drag left the window without dropping.
     DropLeft
+  | -- | A controller was connected.
+    GamepadAdded GamepadId
+  | -- | A controller was disconnected.
+    GamepadRemoved GamepadId
+  | -- | A controller's button was pressed or released.
+    GamepadButtonEvent GamepadId Button Bool
+  | -- | A controller's stick or trigger moved, with the axis value in
+    -- @[-1, 1]@ for sticks and @[0, 1]@ for triggers.
+    GamepadAxisEvent GamepadId Axis Float
   | -- | An event this library does not model, by SDL's numeric type.
     Other Word32
   deriving stock (Eq, Show)
@@ -293,6 +304,11 @@ decodeEvent eventPtr = do
       | ty == eventCode SDL.SDL_EVENT_DROP_FILE -> dropDataEvent DropFile
       | ty == eventCode SDL.SDL_EVENT_DROP_TEXT -> dropDataEvent DropText
       | ty == eventCode SDL.SDL_EVENT_DROP_COMPLETE -> pure DropLeft
+      | ty == eventCode SDL.SDL_EVENT_GAMEPAD_ADDED -> gamepadDeviceEvent GamepadAdded
+      | ty == eventCode SDL.SDL_EVENT_GAMEPAD_REMOVED -> gamepadDeviceEvent GamepadRemoved
+      | ty == eventCode SDL.SDL_EVENT_GAMEPAD_BUTTON_DOWN -> gamepadButtonEvent True
+      | ty == eventCode SDL.SDL_EVENT_GAMEPAD_BUTTON_UP -> gamepadButtonEvent False
+      | ty == eventCode SDL.SDL_EVENT_GAMEPAD_AXIS_MOTION -> gamepadAxisEvent
       | isWindowType ty -> windowEvent ty
       | otherwise -> pure (Other ty)
  where
@@ -401,6 +417,34 @@ decodeEvent eventPtr = do
           (tag text)
       )
 
+  -- The device events carry the identity that was added or removed.
+  gamepadDeviceEvent constructor = do
+    ev <- peek eventPtr
+    let SDL.SDL_GamepadDeviceEvent {SDL.which = ident} = getField @"gdevice" ev
+    pure (constructor (GamepadId (fromIntegral ident)))
+
+  gamepadButtonEvent down = do
+    ev <- peek eventPtr
+    let SDL.SDL_GamepadButtonEvent
+          { SDL.which = ident
+          , SDL.button = button
+          } = getField @"gbutton" ev
+    pure (GamepadButtonEvent (GamepadId (fromIntegral ident)) (buttonOfSDL (SDL.Gamepad.SDL_GamepadButton (fromIntegral button))) down)
+
+  gamepadAxisEvent = do
+    ev <- peek eventPtr
+    let SDL.SDL_GamepadAxisEvent
+          { SDL.which = ident
+          , SDL.axis = axis
+          , SDL.value = value
+          } = getField @"gaxis" ev
+    pure
+      ( GamepadAxisEvent
+          (GamepadId (fromIntegral ident))
+          (axisOfSDL (SDL.Gamepad.SDL_GamepadAxis (fromIntegral axis)))
+          (fromIntegral value / 32767)
+      )
+
   windowEvent ty = do
     ev <- peek eventPtr
     let SDL.SDL_WindowEvent {SDL.windowID = ident} = getField @"window" ev
@@ -439,3 +483,38 @@ buttonOf n = case n of
   5 -> ButtonX2
   other -> ButtonOther other
 
+
+-- | SDL's gamepad button enum, as the library's 'Button'.
+buttonOfSDL :: SDL.Gamepad.SDL_GamepadButton -> Button
+buttonOfSDL raw
+  | raw == SDL.Gamepad.SDL_GAMEPAD_BUTTON_SOUTH = ButtonSouth
+  | raw == SDL.Gamepad.SDL_GAMEPAD_BUTTON_EAST = ButtonEast
+  | raw == SDL.Gamepad.SDL_GAMEPAD_BUTTON_WEST = ButtonWest
+  | raw == SDL.Gamepad.SDL_GAMEPAD_BUTTON_NORTH = ButtonNorth
+  | raw == SDL.Gamepad.SDL_GAMEPAD_BUTTON_DPAD_UP = ButtonDPadUp
+  | raw == SDL.Gamepad.SDL_GAMEPAD_BUTTON_DPAD_DOWN = ButtonDPadDown
+  | raw == SDL.Gamepad.SDL_GAMEPAD_BUTTON_DPAD_LEFT = ButtonDPadLeft
+  | raw == SDL.Gamepad.SDL_GAMEPAD_BUTTON_DPAD_RIGHT = ButtonDPadRight
+  | raw == SDL.Gamepad.SDL_GAMEPAD_BUTTON_LEFT_SHOULDER = ButtonLeftShoulder
+  | raw == SDL.Gamepad.SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER = ButtonRightShoulder
+  | raw == SDL.Gamepad.SDL_GAMEPAD_BUTTON_LEFT_STICK = ButtonLeftStick
+  | raw == SDL.Gamepad.SDL_GAMEPAD_BUTTON_RIGHT_STICK = ButtonRightStick
+  | raw == SDL.Gamepad.SDL_GAMEPAD_BUTTON_BACK = ButtonBack
+  | raw == SDL.Gamepad.SDL_GAMEPAD_BUTTON_START = ButtonStart
+  | raw == SDL.Gamepad.SDL_GAMEPAD_BUTTON_GUIDE = ButtonGuide
+  | raw == SDL.Gamepad.SDL_GAMEPAD_BUTTON_MISC1 = ButtonMisc1
+  | raw == SDL.Gamepad.SDL_GAMEPAD_BUTTON_TOUCHPAD = ButtonTouchpad
+  | raw == SDL.Gamepad.SDL_GAMEPAD_BUTTON_LEFT_PADDLE1 = ButtonLeftPaddle1
+  | raw == SDL.Gamepad.SDL_GAMEPAD_BUTTON_LEFT_PADDLE2 = ButtonLeftPaddle2
+  | raw == SDL.Gamepad.SDL_GAMEPAD_BUTTON_RIGHT_PADDLE1 = ButtonRightPaddle1
+  | otherwise = ButtonRightPaddle2
+
+-- | SDL's gamepad axis enum, as the library's 'Axis'.
+axisOfSDL :: SDL.Gamepad.SDL_GamepadAxis -> Axis
+axisOfSDL raw
+  | raw == SDL.Gamepad.SDL_GAMEPAD_AXIS_LEFTX = AxisLeftX
+  | raw == SDL.Gamepad.SDL_GAMEPAD_AXIS_LEFTY = AxisLeftY
+  | raw == SDL.Gamepad.SDL_GAMEPAD_AXIS_RIGHTX = AxisRightX
+  | raw == SDL.Gamepad.SDL_GAMEPAD_AXIS_RIGHTY = AxisRightY
+  | raw == SDL.Gamepad.SDL_GAMEPAD_AXIS_LEFT_TRIGGER = AxisLeftTrigger
+  | otherwise = AxisRightTrigger

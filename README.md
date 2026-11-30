@@ -78,6 +78,7 @@ construction side, because the config's type is known from `withWindow`.
 | `SDL3.High.Key` | `Key`, pattern synonyms for all 249 named keys |
 | `SDL3.High.App` | `runApp`, `runFrames`, frame pacing, cooperative quit |
 | `SDL3.High.Color` | `Color`, `FColor`, a named palette, pixel formats |
+| `SDL3.High.Gamepad` | `Gamepad`, identity by role, axes, buttons, rumble |
 | `SDL3.High.Geometry` | `Point`, `Size`, `Rect`, `FRect`, display bounds |
 | `SDL3.High.Surface` | CPU pixel buffers, filling, BMP I/O, reading the screen back |
 | `SDL3.High.Time` | `now`, `nanosSince`, `limitFrameRate`, sleeping, unit conversions |
@@ -118,6 +119,45 @@ while composing; `TextInput` is the committed text.
 Anything this library does not model arrives as `Other` with SDL's numeric
 type, so a loop still drains the queue and a program can opt into raw decoding
 later.
+
+
+## Gamepads
+
+SDL separates a /joystick/ — an arbitrary pile of numbered buttons — from a
+/gamepad/, which knows where those buttons are: south/east/west/north face
+buttons, two sticks, triggers, a d-pad. Only the second lets you write
+`ButtonSouth` once and have it work on an Xbox pad and a DualShock alike, so
+that is what this library exposes.
+
+Controllers come and go while a program runs, so the library never hands out a
+long-lived handle. Store the identity, reopen on arrival:
+
+```haskell
+appEvent = \app pads event ->
+  case event of
+    GamepadAdded ident -> pure (ident : pads)
+    GamepadRemoved ident -> pure (filter (/= ident) pads)
+    GamepadButtonEvent ident ButtonSouth True ->
+      withGamepad ident \pad -> do
+        name <- gamepadName pad
+        putStrLn (show name)
+      >> pure pads
+    _ -> pure pads
+```
+
+Reading state is a poll rather than an event, because SDL snapshots every pad
+once a frame:
+
+```haskell
+updateGamepads
+withGamepad ident \pad -> do
+  stick <- getAxis pad AxisLeftX          -- [-1, 1]
+  jump  <- getButton pad ButtonSouth
+  when jump (rumble pad 0x8000 0x8000 100)
+```
+
+`getAxis` returns `Float` rather than SDL's integer, because a deadzone and a
+response curve almost always follow it.
 
 
 ## Rendering

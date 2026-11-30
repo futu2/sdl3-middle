@@ -27,6 +27,7 @@ library
       SDL3.High.App
       SDL3.High.Color
       SDL3.High.Events
+      SDL3.High.Gamepad
       SDL3.High.Geometry
       SDL3.High.Init
       SDL3.High.Internal

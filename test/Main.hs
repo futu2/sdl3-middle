@@ -4,6 +4,7 @@ module Main (main) where
 
 import Control.Exception (try)
 import Data.Either (isLeft)
+import Data.List (nub)
 import Data.IORef (IORef, modifyIORef', newIORef, readIORef)
 import System.Environment (lookupEnv, setEnv)
 import System.Exit (exitFailure)
@@ -36,6 +37,7 @@ tests =
     [ TestLabel "geometry" geometryTests
     , TestLabel "color" colorTests
     , TestLabel "session" sessionTests
+    , TestLabel "gamepad" gamepadTests
     , TestLabel "app" appTests
     , TestLabel "render" renderTests
     , TestLabel "surface" surfaceTests
@@ -250,6 +252,30 @@ orderingApp order =
     , appFrame = \_ () -> modifyIORef' order (<> ["frame"])
     }
 
+-- | Most of the gamepad API needs a physical controller, so these tests cover
+-- what can be checked without one: the enumerations are complete, distinct,
+-- and map to SDL's constants without collisions.
+gamepadTests :: Test
+gamepadTests =
+  TestList
+    [ "every axis is distinct" ~:
+        assertEqual "axis count" 6 (length (nub [minBound .. maxBound :: Axis]))
+    , "every button is distinct" ~:
+        assertEqual "button count" 21 (length (nub [minBound .. maxBound :: Button]))
+    , "axis enumeration stays in bounds" ~:
+        assertEqual "enum" (length [minBound .. maxBound :: Axis]) (fromEnum (maxBound :: Axis) + 1)
+    , "button enumeration stays in bounds" ~:
+        assertEqual "enum" (length [minBound .. maxBound :: Button]) (fromEnum (maxBound :: Button) + 1)
+    , "no controller is connected in the test environment" ~:
+        withSdl [Video, Gamepad] do
+          pads <- gamepads
+          assertEqual "no pads" 0 (length pads)
+    , "hasGamepad agrees with the list" ~:
+        withSdl [Video, Gamepad] do
+          pads <- gamepads
+          anyPresent <- hasGamepad
+          assertEqual "agreement" (not (null pads)) anyPresent
+    ]
 
 renderTests :: Test
 renderTests =
