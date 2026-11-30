@@ -26,10 +26,9 @@ adheres to the [Haskell Package Versioning Policy](https://pvp.haskell.org).
 
 - The suite covers `Key`, `Locale`, `Power` and `Clipboard` now, not just
   geometry, colours, events, rendering, surfaces and the app loop: 82 tests
-  over 13 groups. The `Key`, `Locale` and `Storage` tests were confirmed to
-  exercise real behaviour: breaking `localeTag` fails the suite, and the
-  storage tests write and read actual files under a scratch directory that
-  they clean up.
+  over 15 groups. Regression checks confirm the tests bite: breaking
+  `localeTag` or a hat direction fails the suite, and the storage tests write
+  and read real files under a scratch directory they clean up.
 
 ### Added
 

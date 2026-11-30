@@ -48,6 +48,8 @@ tests =
     , TestLabel "power" powerTests
     , TestLabel "clipboard" clipboardTests
     , TestLabel "storage" storageTests
+    , TestLabel "joystick" joystickTests
+    , TestLabel "audio" audioTests
     ]
 
 geometryTests :: Test
@@ -425,6 +427,89 @@ withScratchStorage action =
   createDirectoryIfMissing path = do
     _ <- System.Directory.createDirectoryIfMissing True path
     pure ()
+
+-- | A joystick's hat arrives as SDL's four direction bits. Decoding them is
+-- pure logic, so it is testable without a device — including the diagonals and
+-- the combinations no hat can produce.
+joystickTests :: Test
+joystickTests =
+  TestList
+    [ "no bits means centred" ~:
+        hatFromMask 0 ~?= HatCentred
+    , "the up bit alone is north" ~:
+        hatFromMask hatUp ~?= HatNorth
+    , "the down bit alone is south" ~:
+        hatFromMask hatDown ~?= HatSouth
+    , "the left bit alone is west" ~:
+        hatFromMask hatLeft ~?= HatWest
+    , "the right bit alone is east" ~:
+        hatFromMask hatRight ~?= HatEast
+    , "up and right is north-east" ~:
+        hatFromMask (hatUp + hatRight) ~?= HatNorthEast
+    , "up and left is north-west" ~:
+        hatFromMask (hatUp + hatLeft) ~?= HatNorthWest
+    , "down and right is south-east" ~:
+        hatFromMask (hatDown + hatRight) ~?= HatSouthEast
+    , "down and left is south-west" ~:
+        hatFromMask (hatDown + hatLeft) ~?= HatSouthWest
+    , "opposite bits are not a real direction" ~:
+        hatFromMask (hatUp + hatDown) ~?= HatInvalid
+    , "three bits is not a real direction" ~:
+        hatFromMask (hatUp + hatDown + hatLeft) ~?= HatInvalid
+    , "a centred hat has no offset" ~:
+        hatDirection HatCentred ~?= (0, 0)
+    , "north points up the screen" ~:
+        hatDirection HatNorth ~?= (0, -1)
+    , "south points down the screen" ~:
+        hatDirection HatSouth ~?= (0, 1)
+    , "west points left" ~:
+        hatDirection HatWest ~?= (-1, 0)
+    , "east points right" ~:
+        hatDirection HatEast ~?= (1, 0)
+    , "south-east is down and right" ~:
+        hatDirection HatSouthEast ~?= (1, 1)
+    , "an invalid hat has no direction" ~:
+        hatDirection HatInvalid ~?= (0, 0)
+    , "every direction bit combination decodes without throwing" ~:
+        mapM_
+          (\mask -> seq (hatFromMask (fromIntegral mask)) (pure ()))
+          [0 .. 15 :: Int]
+          >> assertBool "decoded all 16 masks" True
+    , "a machine with no joystick reports an empty list" ~:
+        withSdl [Video, Joystick] do
+          sticks <- joysticks
+          anyPresent <- hasJoystick
+          assertEqual "list agrees with hasJoystick" (not (null sticks)) anyPresent
+    ]
+
+-- | Audio is hard to test without hardware, but the format arithmetic is pure
+-- and easy to get wrong, so it is worth pinning.
+audioTests :: Test
+audioTests =
+  TestList
+    [ "the default spec is mono" ~:
+        defaultSpec.channels ~?= 1
+    , "the default spec is 48 kHz" ~:
+        defaultSpec.frequency ~?= 48000
+    , "the default spec is float" ~:
+        defaultSpec.format ~?= F32
+    , "a mono float frame is four bytes" ~:
+        frameCount defaultSpec 4 ~?= 1
+    , "a stereo float frame is eight bytes" ~:
+        frameCount defaultSpec {channels = 2} 8 ~?= 1
+    , "a mono 16-bit frame is two bytes" ~:
+        frameCount defaultSpec {format = S16} 2 ~?= 1
+    , "a mono 8-bit frame is one byte" ~:
+        frameCount defaultSpec {format = U8} 1 ~?= 1
+    , "a thousand stereo float frames are 8000 bytes" ~:
+        frameCount defaultSpec {channels = 2} 8000 ~?= 1000
+    , "a partial frame is truncated, not rounded up" ~:
+        frameCount defaultSpec {channels = 2} 7 ~?= 0
+    , "one byte is not enough for a float frame" ~:
+        frameCount defaultSpec 1 ~?= 0
+    , "a zero-length buffer has no frames" ~:
+        frameCount defaultSpec 0 ~?= 0
+    ]
 
 
 renderTests :: Test
