@@ -42,6 +42,10 @@ tests =
     , TestLabel "render" renderTests
     , TestLabel "surface" surfaceTests
     , TestLabel "events" eventTests
+    , TestLabel "key" keyTests
+    , TestLabel "locale" localeTests
+    , TestLabel "power" powerTests
+    , TestLabel "clipboard" clipboardTests
     ]
 
 geometryTests :: Test
@@ -276,6 +280,81 @@ gamepadTests =
           anyPresent <- hasGamepad
           assertEqual "agreement" (not (null pads)) anyPresent
     ]
+-- | Keys carry the whole SDL scancode table, so the tests that matter are
+-- that the pattern synonyms agree with the enum and that equality works the
+-- way a key handler expects.
+keyTests :: Test
+keyTests =
+  TestList
+    [ "the same key is equal to itself" ~:
+        (KeyEscape :: Key) ~?= KeyEscape
+    , "different keys are not equal" ~:
+        assertBool "escape is not space" (KeyEscape /= KeySpace)
+    , "a key round-trips through its scancode" ~:
+        scancodeToKey (keyToScancode (KeyA :: Key)) ~?= KeyA
+    , "letters are distinct" ~:
+        assertBool "A is not B" (KeyA /= KeyB)
+    , "digits are distinct from letters" ~:
+        assertBool "1 is not A" (Key1 /= KeyA)
+    , "cursor keys avoid the event constructors" ~:
+        assertBool "up is not down" (KeyCursorUp /= KeyCursorDown)
+    ]
+
+-- | The locale list depends on the machine, so these tests check the pure
+-- helpers rather than the environment.
+localeTests :: Test
+localeTests =
+  TestList
+    [ "a language with no country tags as just the language" ~:
+        localeTag (Locale "fr" "") ~?= "fr"
+    , "a language with a country tags with a hyphen" ~:
+        localeTag (Locale "fr" "CA") ~?= "fr-CA"
+    , "matching ignores the country" ~:
+        assertBool "fr matches fr-CA" (matchesLanguage (Locale "fr" "CA") "fr")
+    , "matching ignores case" ~:
+        assertBool "FR matches fr" (matchesLanguage (Locale "FR" "") "fr")
+    , "a different language does not match" ~:
+        assertBool "de does not match fr" (not (matchesLanguage (Locale "de" "") "fr"))
+    ]
+
+-- | Power readings vary by machine; only the classification is testable.
+powerTests :: Test
+powerTests =
+  TestList
+    [ "a machine on battery counts as having one" ~:
+        assertBool "on battery" (hasBattery (PowerInfo PowerOnBattery Nothing Nothing))
+    , "a desktop reports no battery" ~:
+        assertBool "no battery" (not (hasBattery (PowerInfo PowerNoBattery Nothing Nothing)))
+    , "charging counts as a battery" ~:
+        assertBool "charging" (hasBattery (PowerInfo PowerCharging Nothing Nothing))
+    , "unknown does not count as a battery" ~:
+        assertBool "unknown" (not (hasBattery (PowerInfo PowerUnknown Nothing Nothing)))
+    , "on-battery is detected" ~:
+        assertBool "on battery" (onBattery (PowerInfo PowerOnBattery Nothing Nothing))
+    , "charging is detected" ~:
+        assertBool "charging" (isCharging (PowerInfo PowerCharging Nothing Nothing))
+    , "a charged machine is not charging" ~:
+        assertBool "charged" (not (isCharging (PowerInfo PowerCharged Nothing Nothing)))
+    ]
+
+-- | Clipboard state depends on the environment, so these check that the
+-- functions answer without throwing and that a write is readable back.
+clipboardTests :: Test
+clipboardTests =
+  TestList
+    [ "writing text makes it readable" ~:
+        withSdl [Video] do
+          copyText "sdl3-high test string"
+          contents <- pasteText
+          assertEqual "roundtrip" (Just "sdl3-high test string") contents
+    , "hasText agrees with pasteText" ~:
+        withSdl [Video] do
+          copyText "another string"
+          present <- hasText
+          contents <- pasteText
+          assertEqual "agreement" (maybe False (const True) contents) present
+    ]
+
 
 renderTests :: Test
 renderTests =

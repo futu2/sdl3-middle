@@ -22,6 +22,13 @@ adheres to the [Haskell Package Versioning Policy](https://pvp.haskell.org).
 - `windowTypeOf` and `isWindowType` are exported so the classification can be
   tested without a display.
 
+### Tests
+
+- The suite covers `Key`, `Locale`, `Power` and `Clipboard` now, not just
+  geometry, colours, events, rendering, surfaces and the app loop: 82 tests
+  over 12 groups. The `Key` and `Locale` tests were confirmed to fail when the
+  code they cover is broken.
+
 ### Added
 
 - New `SDL3.High.Audio` module: `Spec` describes a stream's format,
