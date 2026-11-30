@@ -145,7 +145,7 @@
         executable = {
           enable = true;
           source-dirs = "example";
-          dependencies = ["sdl3" "text" "time"];
+          dependencies = ["sdl3" "text" "time" "containers"];
           default-extensions = [
             "BlockArguments"
             "DerivingStrategies"

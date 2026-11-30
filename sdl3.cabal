@@ -93,6 +93,7 @@ executable sdl3
       Examples.Audio04MultipleStreams
       Examples.Audio05PlanarData
       Examples.Common
+      Examples.Demo01Snake
       Examples.Input01JoystickPolling
       Examples.Input02JoystickEvents
       Examples.Input03GamepadPolling
@@ -139,6 +140,7 @@ executable sdl3
   ghc-options: -Wall -threaded -rtsopts -with-rtsopts=-N
   build-depends:
       base
+    , containers
     , sdl3
     , text
     , time
