@@ -12,7 +12,6 @@ import Foreign.Ptr (Ptr)
 import Foreign.Storable (pokeElemOff)
 
 import Examples.Common qualified as C
-import Examples.Common (Env (..))
 
 import SDL3.High
 

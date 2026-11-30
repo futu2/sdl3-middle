@@ -5,7 +5,6 @@
 module Examples.Renderer18DebugText (example) where
 
 import Examples.Common qualified as C
-import Examples.Common (Env (..))
 import Data.Text qualified as Data.Text
 
 import SDL3.High

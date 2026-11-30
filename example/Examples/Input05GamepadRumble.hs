@@ -8,7 +8,6 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 
 import Examples.Common qualified as C
-import Examples.Common (Env (..))
 
 import SDL3.High
 
@@ -34,7 +33,7 @@ example =
       mapM_ (\(i, (_, action)) -> drawDebugText r 8 (fromIntegral (160 + i * 16)) action) (zip [0 :: Int ..] state.pads)
       pure state
 
-handle :: Env -> State -> Event -> IO State
+handle :: AppEnv -> State -> Event -> IO State
 handle _ state event = case event of
   GamepadAdded ident ->
     pure state {pads = (ident, "idle") : state.pads}

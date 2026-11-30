@@ -8,7 +8,7 @@ module Examples.Renderer19AffineTextures (example) where
 import Data.Bits (complement, testBit, xor, (.&.), (.|.))
 
 import Examples.Common qualified as C
-import Examples.Common (Env (..), checkerTexture)
+import Examples.Common (checkerTexture)
 
 import SDL3.High
 import SDL3.High.Time qualified as Time

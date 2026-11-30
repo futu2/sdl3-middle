@@ -5,7 +5,7 @@
 module Examples.Renderer14Viewport (example) where
 
 import Examples.Common qualified as C
-import Examples.Common (Env (..), checkerTexture)
+import Examples.Common (checkerTexture)
 
 import SDL3.High
 

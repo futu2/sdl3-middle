@@ -13,7 +13,6 @@ import Data.Word (Word64)
 import Data.Text qualified as Text
 
 import Examples.Common qualified as C
-import Examples.Common (Env (..))
 
 import SDL3.High
 import SDL3.High.Time qualified as Time
@@ -48,7 +47,7 @@ example =
       mapM_ (\(i, line) -> drawDebugText r 8 (fromIntegral (16 + i * 16)) line) (zip [0 :: Int ..] state.history)
       pure state
 
-handle :: Env -> State -> Event -> IO State
+handle :: AppEnv -> State -> Event -> IO State
 handle _ state event = case event of
   GamepadAdded ident -> do
     pads <- openIfPossible state ident

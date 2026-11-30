@@ -9,7 +9,6 @@ import qualified Examples.Common as C
 import Data.Word (Word8)
 
 import SDL3.High
-import Examples.Common (Env (..))
 import SDL3.High.Time qualified as Time
 
 example :: C.Example
