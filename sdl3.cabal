@@ -23,6 +23,7 @@ extra-source-files:
 library
   exposed-modules:
       SDL3
+      SDL3.Demo.Snake
       SDL3.High
       SDL3.High.App
       SDL3.High.App.Env
@@ -80,6 +81,7 @@ library
       async
     , base
     , bytestring
+    , containers
     , deepseq
     , mtl
     , sdl3-bindgen-sys

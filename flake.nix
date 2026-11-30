@@ -120,6 +120,7 @@
             "time"
             "deepseq"
             "mtl"
+            "containers"
           ];
           default-extensions = [
             "BlockArguments"

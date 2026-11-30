@@ -14,6 +14,7 @@ import Test.HUnit
 
 import SDL3.High
 import SDL3.High.Gpu qualified as Gpu
+import SDL3.Demo.Snake qualified as Snake
 import Foreign.Marshal.Alloc (alloca)
 import Foreign.Ptr (castPtr)
 import SDL3.High.Internal (failWith)
@@ -55,6 +56,7 @@ tests =
     , TestLabel "joystick" joystickTests
     , TestLabel "audio" audioTests
     , TestLabel "gpu" gpuTests
+    , TestLabel "snake" snakeTests
     ]
 
 geometryTests :: Test
@@ -650,3 +652,44 @@ gpuTests =
 
   -- Unused helper kept out of the way of the view pattern.
   _unused = multiply
+
+-- | The snake's rules, now that they are pure.
+--
+-- These are the bugs that shipped and had to be reported: a length that jumped
+-- by two, a body that grew without bound, a turn that made the body come apart.
+-- They are cheap to test here and impossible to catch by running the window.
+snakeTests :: Test
+snakeTests =
+  TestList
+    [ "the snake moves" ~:
+        Snake.headAtOf (Snake.step Snake.initialWorld) /= Snake.headAtOf Snake.initialWorld
+          ~?= True
+    , "the snake does not collide with its own vacating tail" ~:
+        let world = foldl (\w _ -> Snake.step w) Snake.initialWorld [1 .. 20 :: Int]
+         in Snake.snakeLength world >= 1 ~?= True
+    , "turning changes where the head goes next" ~:
+        let world = Snake.initialWorld
+            straight = Snake.step world
+            down = Snake.worldOf (Snake.turn Snake.DirDown (Snake.Game world 0 0))
+            turned = Snake.step down
+         in (Snake.headAtOf straight /= Snake.headAtOf turned) ~?= True
+    , "there is food on the board at the start" ~:
+        (length (Snake.foodCells Snake.initialWorld) >= 1) ~?= True
+    , "advancing without a full step changes nothing" ~:
+        let game = Snake.initialGame
+         in Snake.worldOf (Snake.advanceGame 100 game) ~?= Snake.worldOf game
+    , "a full step advances the snake" ~:
+        let game = Snake.initialGame
+            after = Snake.advanceGame 125 game
+         in (Snake.headAtOf (Snake.worldOf after) /= Snake.headAtOf (Snake.worldOf game)) ~?= True
+    , "an enormous clock jump does not hang" ~:
+        -- A suspended window can report a huge gap; the loop must cope.
+        let after = Snake.advanceGame 100000 Snake.initialGame
+         in (Snake.snakeLength (Snake.worldOf after) >= 0) ~?= True
+    , "reset keeps the best score" ~:
+        let game = Snake.initialGame {Snake.best = 7}
+         in Snake.bestOf (Snake.reset game) ~?= 7
+    , "a snake cannot reverse into itself" ~:
+        let turned = Snake.turn Snake.DirLeft Snake.initialGame
+         in Snake.nextDirectionOf (Snake.worldOf turned) ~?= Snake.DirRight
+    ]

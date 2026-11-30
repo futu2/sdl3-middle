@@ -19,6 +19,7 @@ module Examples.Common
   , mkExampleWith
   , mkExampleIn
   , mkExampleM
+  , mkExampleMIn
 
     -- * Re-exported from the library
   , AppEnv (..)
@@ -33,6 +34,7 @@ module Examples.Common
   ) where
 
 import Data.IORef (newIORef, readIORef, writeIORef)
+import Data.List (nub)
 import Data.Text (Text)
 import Data.Word (Word32, Word64)
 import Foreign.Marshal.Alloc (mallocBytes)
@@ -40,6 +42,7 @@ import Foreign.Ptr (Ptr, castPtr)
 import Foreign.Storable (pokeElemOff)
 
 import SDL3.High
+import SDL3.High.App.Types (AppM, AppT, putState, runAppT)
 
 -- | The C originals call their per-example context whatever they like; the
 -- examples here use one name for it, so the modules read uniformly.
@@ -189,8 +192,8 @@ checkerTexture renderer width height = do
 mkExampleM
   :: Text
   -> Size
-  -> AppM state ()
-  -- ^ Initialise the state.
+  -> AppM state state
+  -- ^ Produce the initial state.
   -> (Event -> AppM state ())
   -- ^ Handle one event.
   -> AppM state ()
@@ -198,7 +201,7 @@ mkExampleM
   -> Example
 mkExampleM exampleTitle logicalSize onInit onEvent onFrame =
   (mkExample exampleTitle logicalSize (\_ -> pure ()) (\_ s _ -> pure s) (\_ s -> pure s))
-    { run = runAppM described onInit onEvent onFrame
+    { run = runAppM described (putState =<< onInit) onEvent onFrame
     }
  where
   described =
@@ -213,3 +216,17 @@ mkExampleM exampleTitle logicalSize onInit onEvent onFrame =
       , appFrameRate = atMost 60
       , appDuration = Nothing
       }
+
+-- | 'mkExampleM' for an example that needs subsystems beyond video and events.
+mkExampleMIn
+  :: [Subsystem]
+  -> Text
+  -> Size
+  -> AppM state state
+  -> (Event -> AppM state ())
+  -> AppM state ()
+  -> Example
+mkExampleMIn extraSubsystems title' logicalSize onInit onEvent onFrame =
+  (mkExampleM title' logicalSize onInit onEvent onFrame)
+    { subsystems = nub ([Video, Events] <> extraSubsystems)
+    }
