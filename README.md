@@ -74,7 +74,7 @@ construction side, because the config's type is known from `withWindow`.
 | `SDL3.High.Init` | `withSdl`, `Subsystem`, app metadata, linked version |
 | `SDL3.High.Window` | `Window`, `WindowConfig`, flags, size/position, fullscreen |
 | `SDL3.High.Render` | `Renderer`, drawing primitives, clipping, VSync, pixel readback |
-| `SDL3.High.Events` | `Event`, polling, window event types |
+| `SDL3.High.Events` | `Event`, polling, touch, drag-and-drop, text editing |
 | `SDL3.High.Key` | `Key`, pattern synonyms for all 249 named keys |
 | `SDL3.High.App` | `runApp`, `runFrames`, frame pacing, cooperative quit |
 | `SDL3.High.Color` | `Color`, `FColor`, a named palette, pixel formats |
@@ -84,21 +84,41 @@ construction side, because the config's type is known from `withWindow`.
 
 ## Events
 
-`pollEvents` drains the queue and decodes each event by its discriminant:
+`pollEvents` drains SDL's queue into a list of ordinary algebraic values, so an
+event loop is a fold rather than a union-discrimination dance:
 
 ```haskell
-events <- pollEvents
-for_ events \case
-  Quit -> shutdown
-  KeyDown k | isKey k ScancodeSpace -> jump
-  MouseMoved (MouseMotion position delta) -> moveCamera delta
-  WindowEvent _ WindowResized -> reconfigure
-  TextInput text -> appendToBuffer text
-  _ -> pure ()
+-- Inside runApp's appEvent, which already receives one event:
+appEvent = \app state event -> do
+  case event of
+    KeyDown k | k.key == KeyEscape -> requestQuit app
+    FingerDown f -> recordTap f.pos          -- normalised to the window
+    DropReceived _ (DropFile path) -> loadImage path
+    TextEditingEvent e -> trackComposition e
+    _ -> pure ()
+  pure state
 ```
 
-Events this library does not model surface as `Other`, so the queue always
-drains and an application can never deadlock on an unhandled event.
+The model covers:
+
+| Group | Constructors |
+| --- | --- |
+| Lifecycle | `Quit`, `ClipboardChanged` |
+| Keyboard | `KeyDown`, `KeyUp`, `TextInput`, `TextEditingEvent` |
+| Mouse | `MouseButtonDown`, `MouseButtonUp`, `MouseMoved`, `MouseWheelEvent` |
+| Touch | `FingerDown`, `FingerUp`, `FingerMoved` |
+| Drag and drop | `DropEnter`, `DropMoved`, `DropReceived`, `DropLeft` |
+| Window | `WindowEvent` with a `WindowEventType` |
+
+Touch coordinates are normalised to `[0, 1]` of the window, as SDL reports
+them — they are not pixels, so a resize does not invalidate them. Drop
+positions are in window pixels. Text editing is what an input method reports
+while composing; `TextInput` is the committed text.
+
+Anything this library does not model arrives as `Other` with SDL's numeric
+type, so a loop still drains the queue and a program can opt into raw decoding
+later.
+
 
 ## Rendering
 

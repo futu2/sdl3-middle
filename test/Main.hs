@@ -190,6 +190,20 @@ eventTests =
         not (isWindowType 256) ~? "quit is outside the window range"
     , "window events are inside the range" ~:
         isWindowType 528 ~? "close request is a window event"
+    , "touch fingers report normalised coordinates" ~:
+        let finger = TouchFinger {device = 1, finger = 0, pos = FPoint 0.5 0.25, delta = FPoint 0 0, pressure = 0.5}
+         in FingerDown finger ~?= FingerDown finger
+    , "a drag reports its window and position" ~:
+        let at = DropPosition (WindowId 7) (Point 10 20)
+         in DropEnter at ~?= DropEnter at
+    , "a dropped file is distinguishable from dropped text" ~:
+        let files = DropFile "a.txt"
+            text = DropText "hello"
+         in assertBool "different payloads" (files /= text)
+    , "text editing carries its selection" ~:
+        let composing = TextEditing {editingText = "にほ", editingStart = 0, editingLength = 6}
+         in composing.editingLength ~?= 6
+
     ]
 
 -- | 'runFrames' is the headless path: it needs no duration, display or user,

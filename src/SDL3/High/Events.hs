@@ -28,6 +28,10 @@ module SDL3.High.Events
   , MouseButton (..)
   , MouseMotion (..)
   , MouseWheel (..)
+  , TouchFinger (..)
+  , DropPosition (..)
+  , DropData (..)
+  , TextEditing (..)
   , WindowEventType (..)
   , windowTypeOf
   , isWindowType
@@ -51,7 +55,7 @@ import Foreign.Ptr (Ptr, castPtr)
 import Foreign.Storable (peek)
 import GHC.Records (getField)
 
-import SDL3.High.Geometry (FPoint (..))
+import SDL3.High.Geometry (FPoint (..), Point (..))
 import SDL3.High.Key (Key (..))
 import SDL3.High.Internal (cbool, peekTextConst, throwSdl)
 import SDL3.High.Window (WindowId (..))
@@ -96,6 +100,55 @@ data MouseWheel = MouseWheel
   }
   deriving stock (Eq, Show)
 
+-- | A finger on a touch device.
+--
+-- Coordinates are normalised to @[0, 1]@ of the window, which is how SDL
+-- reports touches: they are not in pixels, so a window resize does not
+-- invalidate them.
+data TouchFinger = TouchFinger
+  { -- | Which touch device, e.g. which screen.
+    device :: !Int
+  , -- | Which finger on that device, stable for the duration of the touch.
+    finger :: !Int
+  , -- | Position, normalised to the window.
+    pos :: !FPoint
+  , -- | Movement since the last event, also normalised.
+    delta :: !FPoint
+  , -- | Pressure in @[0, 1]@.
+    pressure :: !Float
+  }
+  deriving stock (Eq, Show)
+
+-- | Where a drag-and-drop operation happened, in window pixels.
+data DropPosition = DropPosition
+  { window :: !WindowId
+  , pos :: !Point
+  }
+  deriving stock (Eq, Show)
+
+-- | What is being dragged in.
+data DropData
+  = -- | A file, by path.
+    DropFile Text
+  | -- | Plain text.
+    DropText Text
+  deriving stock (Eq, Show)
+
+-- | Text being composed, as an input method reports it.
+--
+-- While a Japanese or Chinese input method is active, this carries the text
+-- under construction plus the range the user is currently editing. An
+-- application that shows the composition uses 'editingText' and
+-- 'editingSelection'; one that only wants committed text can ignore it.
+data TextEditing = TextEditing
+  { editingText :: !Text
+  , -- | Byte offset of the start of the selection within 'editingText'.
+    editingStart :: !Int
+  , -- | Length of the selection in bytes.
+    editingLength :: !Int
+  }
+  deriving stock (Eq, Show)
+
 -- | Window events the library distinguishes.
 data WindowEventType
   = WindowShown
@@ -131,10 +184,26 @@ data Event
     MouseWheelEvent MouseWheel
   | -- | Typed text arrived.
     TextInput Text
+  | -- | An input method is composing text.
+    TextEditingEvent TextEditing
   | -- | A window changed state.
     WindowEvent WindowId WindowEventType
   | -- | The clipboard changed.
     ClipboardChanged
+  | -- | A finger touched the screen.
+    FingerDown TouchFinger
+  | -- | A finger left the screen.
+    FingerUp TouchFinger
+  | -- | A finger moved while touching.
+    FingerMoved TouchFinger
+  | -- | A drag entered the window, carrying files or text.
+    DropEnter DropPosition
+  | -- | A drag moved within the window.
+    DropMoved DropPosition
+  | -- | Files or text were dropped.
+    DropReceived DropPosition DropData
+  | -- | A drag left the window without dropping.
+    DropLeft
   | -- | An event this library does not model, by SDL's numeric type.
     Other Word32
   deriving stock (Eq, Show)
@@ -214,7 +283,16 @@ decodeEvent eventPtr = do
       | ty == eventCode SDL.SDL_EVENT_MOUSE_BUTTON_UP -> mouseButtonEvent MouseButtonUp
       | ty == eventCode SDL.SDL_EVENT_MOUSE_WHEEL -> mouseWheelEvent
       | ty == eventCode SDL.SDL_EVENT_TEXT_INPUT -> textInputEvent
+      | ty == eventCode SDL.SDL_EVENT_TEXT_EDITING -> textEditingEvent
       | ty == eventCode SDL.SDL_EVENT_CLIPBOARD_UPDATE -> pure ClipboardChanged
+      | ty == eventCode SDL.SDL_EVENT_FINGER_DOWN -> fingerEvent FingerDown
+      | ty == eventCode SDL.SDL_EVENT_FINGER_UP -> fingerEvent FingerUp
+      | ty == eventCode SDL.SDL_EVENT_FINGER_MOTION -> fingerEvent FingerMoved
+      | ty == eventCode SDL.SDL_EVENT_DROP_BEGIN -> dropPositionEvent DropEnter
+      | ty == eventCode SDL.SDL_EVENT_DROP_POSITION -> dropPositionEvent DropMoved
+      | ty == eventCode SDL.SDL_EVENT_DROP_FILE -> dropDataEvent DropFile
+      | ty == eventCode SDL.SDL_EVENT_DROP_TEXT -> dropDataEvent DropText
+      | ty == eventCode SDL.SDL_EVENT_DROP_COMPLETE -> pure DropLeft
       | isWindowType ty -> windowEvent ty
       | otherwise -> pure (Other ty)
  where
@@ -264,6 +342,64 @@ decodeEvent eventPtr = do
     ev <- peek eventPtr
     let SDL.SDL_TextInputEvent {SDL.text = text} = getField @"text" ev
     TextInput <$> peekTextConst text
+
+  textEditingEvent = do
+    ev <- peek eventPtr
+    let SDL.SDL_TextEditingEvent
+          { SDL.text = text
+          , SDL.start = start
+          , SDL.length = len
+          } = getField @"edit" ev
+    payload <- peekTextConst text
+    pure
+      ( TextEditingEvent
+          TextEditing
+            { editingText = payload
+            , editingStart = fromIntegral start
+            , editingLength = fromIntegral len
+            }
+      )
+
+  -- Fingers report normalised coordinates: dividing by this gives [0, 1].
+  fingerEvent constructor = do
+    ev <- peek eventPtr
+    let SDL.SDL_TouchFingerEvent
+          { SDL.touchID = touch
+          , SDL.fingerID = fingerId
+          , SDL.x = x
+          , SDL.y = y
+          , SDL.dx = dx
+          , SDL.dy = dy
+          , SDL.pressure = force
+          } = getField @"tfinger" ev
+    pure
+      ( constructor
+          TouchFinger
+            { device = fromIntegral touch
+            , finger = fromIntegral fingerId
+            , pos = FPoint (realToFrac x) (realToFrac y)
+            , delta = FPoint (realToFrac dx) (realToFrac dy)
+            , pressure = realToFrac force
+            }
+      )
+
+  dropPositionEvent constructor = do
+    ev <- peek eventPtr
+    let SDL.SDL_DropEvent {SDL.windowID = ident, SDL.x = x, SDL.y = y} =
+          getField @"drop" ev
+    pure (constructor (DropPosition (WindowId ident) (Point (round x) (round y))))
+
+  -- A drop carries either a file path or plain text; `tag` decides which.
+  dropDataEvent tag = do
+    ev <- peek eventPtr
+    let SDL.SDL_DropEvent {SDL.windowID = ident, SDL.x = x, SDL.y = y, SDL.data' = payload} =
+          getField @"drop" ev
+    text <- peekTextConst payload
+    pure
+      ( DropReceived
+          (DropPosition (WindowId ident) (Point (round x) (round y)))
+          (tag text)
+      )
 
   windowEvent ty = do
     ev <- peek eventPtr

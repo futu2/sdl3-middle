@@ -24,6 +24,13 @@ adheres to the [Haskell Package Versioning Policy](https://pvp.haskell.org).
 
 ### Added
 
+- `SDL3.High.Events` now models the rest of the common event types:
+  `TextEditingEvent` (input-method composition, with its selection),
+  `FingerDown`/`FingerUp`/`FingerMoved` with normalised coordinates and
+  pressure, and the drag-and-drop family `DropEnter`/`DropMoved`/
+  `DropReceived`/`DropLeft` carrying `DropFile` or `DropText`. Previously these
+  all arrived as `Other` with a raw numeric type.
+
 - The ported examples now build on `SDL3.High.App` instead of their own copy
   of the loop: `Examples.Common` is a thin wrapper that turns an example's
   three callbacks into an `App`, so window setup, event dispatch, frame pacing
