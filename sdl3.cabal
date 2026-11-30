@@ -30,6 +30,7 @@ library
       SDL3.High.Init
       SDL3.High.Internal
       SDL3.High.Render
+      SDL3.High.Surface
       SDL3.High.Time
       SDL3.High.Window
   other-modules:

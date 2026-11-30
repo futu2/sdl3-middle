@@ -13,6 +13,7 @@ module SDL3.High
   , module SDL3.High.Geometry
   , module SDL3.High.Init
   , module SDL3.High.Render
+  , module SDL3.High.Surface
   , module SDL3.High.Window
   , module SDL3.High.Time
 
@@ -27,5 +28,6 @@ import SDL3.High.Geometry
 import SDL3.High.Init
 import SDL3.High.Internal (SdlException (..), sdlExceptionMessage)
 import SDL3.High.Render
+import SDL3.High.Surface
 import SDL3.High.Time
 import SDL3.High.Window

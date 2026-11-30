@@ -4,6 +4,17 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to the [Haskell Package Versioning Policy](https://pvp.haskell.org).
 
+### Added
+
+- New `SDL3.High.Surface` module: CPU pixel buffers with `withSurface`,
+  `createSurface`, `surfaceSize`, `surfaceFormat`, `surfacePitch`,
+  `fillSurface`, `fillSurfaceRect`, `readSurfacePixel`, `loadBmp`, `saveBmp`,
+  `convertSurface`, plus `withScreenPixels` and `sampleScreenPixel` for
+  reading the renderer's target back safely.
+- `Renderer.readPixels` is replaced by `withReadPixels`, which frees the
+  surface it allocates. The old version returned a bare pointer the caller had
+  to remember to delete, and leaked it in every existing use.
+
 ### Changed
 
 - The public records now use short field names with `NoFieldSelectors` and

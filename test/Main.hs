@@ -9,7 +9,7 @@ import System.Exit (exitFailure)
 import Test.HUnit
 
 import SDL3.High
-import SDL3.High.Internal (SdlException, failWith)
+import SDL3.High.Internal (failWith)
 
 main :: IO ()
 main = do
@@ -36,6 +36,7 @@ tests =
     , TestLabel "color" colorTests
     , TestLabel "session" sessionTests
     , TestLabel "render" renderTests
+    , TestLabel "surface" surfaceTests
     ]
 
 geometryTests :: Test
@@ -97,31 +98,87 @@ sessionTests =
         assertBool "expected an exception" (isLeft result)
     ]
 
+surfaceTests :: Test
+surfaceTests =
+  TestList
+    [ "a surface reports the size it was created with" ~:
+        withSdl [Video] $
+          withSurface (Size 40 30) rgba8888 \surface ->
+            assertEqual "size" (Size 40 30) (surfaceSize surface)
+    , "a surface reports its format" ~:
+        withSdl [Video] $
+          withSurface (Size 8 8) rgba8888 \surface ->
+            assertEqual "format" rgba8888 (surfaceFormat surface)
+    , "filling a surface and reading back the pixel" ~:
+        withSdl [Video] $
+          withSurface (Size 8 8) rgba8888 \surface -> do
+            fillSurface surface crimson
+            pixel <- readSurfacePixel surface (4, 4)
+            assertEqual "pixel" crimson pixel
+    , "filling one rectangle leaves the rest alone" ~:
+        withSdl [Video] $
+          withSurface (Size 8 8) rgba8888 \surface -> do
+            fillSurface surface black
+            fillSurfaceRect surface (Rect 0 0 4 4) crimson
+            inside <- readSurfacePixel surface (1, 1)
+            outside <- readSurfacePixel surface (6, 6)
+            assertEqual "inside" crimson inside
+            assertEqual "outside" black outside
+    , "converting a surface keeps its size" ~:
+        withSdl [Video] $
+          withSurface (Size 16 12) rgba8888 \surface -> do
+            fillSurface surface azure
+            converted <- convertSurface surface rgb565
+            assertEqual "size" (Size 16 12) (surfaceSize converted)
+            assertEqual "format" rgb565 (surfaceFormat converted)
+            destroySurface converted
+    , "sampling the renderer target sees the clear colour" ~:
+        withSdl [Video, Events] $
+          withWindow testWindowConfig {size = Size 32 32} \window ->
+            withRenderer window \renderer -> do
+              clear renderer (rgb 1 2 3)
+              present renderer
+              pixel <- sampleScreenPixel renderer 16 16
+              assertEqual "pixel" (rgb 1 2 3) (withAlpha 255 pixel)
+    , "the screen pixel buffer reports the window size" ~:
+        withSdl [Video, Events] $
+          withWindow testWindowConfig {size = Size 32 24} \window ->
+            withRenderer window \renderer -> do
+              clear renderer black
+              present renderer
+              withScreenPixels renderer \surface ->
+                assertEqual "size" (Size 32 24) (surfaceSize surface)
+    ]
+
+-- | A window nobody sees, for tests that still need a real renderer.
+testWindowConfig :: WindowConfig
+testWindowConfig = defaultWindowConfig {flags = flagHidden}
+
 renderTests :: Test
 renderTests =
   TestList
     [ "window keeps its configured size" ~:
         withSdl [Video, Events] $
-          withWindow hiddenConfig {size = Size 320 240} \window -> do
+          withWindow testWindowConfig {size = Size 320 240} \window -> do
             Size w h <- getWindowSize window
             assertEqual "width" 320 w
             assertEqual "height" 240 h
     , "window title roundtrip" ~:
         withSdl [Video, Events] $
-          withWindow hiddenConfig {title = "before"} \window -> do
+          withWindow testWindowConfig {title = "before"} \window -> do
             setWindowTitle window "after"
             title <- getWindowTitle window
             assertEqual "title" "after" title
     , "renderer output size matches the window" ~:
         withSdl [Video, Events] $
-          withWindow hiddenConfig {size = Size 320 240} \window ->
+          withWindow testWindowConfig {size = Size 320 240} \window ->
             withRenderer window \renderer -> do
               Size w h <- getOutputSize renderer
               assertEqual "output width" 320 w
               assertEqual "output height" 240 h
     , "clear sets the whole target" ~:
         withSdl [Video, Events] $
-          withWindow hiddenConfig {size = Size 64 64} \window ->
+          withWindow testWindowConfig {size = Size 64 64} \window ->
             withRenderer window \renderer -> do
               clear renderer (rgb 10 20 30)
               present renderer
@@ -129,7 +186,7 @@ renderTests =
               assertEqual "pixel" (rgb 10 20 30) (withAlpha 255 pixel)
     , "fillRect paints inside, leaves outside" ~:
         withSdl [Video, Events] $
-          withWindow hiddenConfig {size = Size 64 64} \window ->
+          withWindow testWindowConfig {size = Size 64 64} \window ->
             withRenderer window \renderer -> do
               clear renderer black
               setDrawColor renderer crimson
@@ -143,7 +200,7 @@ renderTests =
               assertEqual "outside red" 0 (outside.r)
     , "drawRect outlines but does not fill" ~:
         withSdl [Video, Events] $
-          withWindow hiddenConfig {size = Size 64 64} \window ->
+          withWindow testWindowConfig {size = Size 64 64} \window ->
             withRenderer window \renderer -> do
               clear renderer black
               setDrawColor renderer white
@@ -158,5 +215,3 @@ renderTests =
           events <- pollEvents
           assertEqual "event count" 0 (length events)
     ]
- where
-  hiddenConfig = defaultWindowConfig {flags = flagHidden}

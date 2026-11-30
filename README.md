@@ -77,6 +77,7 @@ construction side, because the config's type is known from `withWindow`.
 | `SDL3.High.Events` | `Event`, polling, `Key`, window event types |
 | `SDL3.High.Color` | `Color`, `FColor`, a named palette, pixel formats |
 | `SDL3.High.Geometry` | `Point`, `Size`, `Rect`, `FRect`, display bounds |
+| `SDL3.High.Surface` | CPU pixel buffers, filling, BMP I/O, reading the screen back |
 | `SDL3.High.Time` | `now`, `nanosSince`, `limitFrameRate`, sleeping, unit conversions |
 
 ## Events
@@ -174,9 +175,19 @@ Control.Exception.try (createWindow cfg) :: IO (Either SdlException Window)
 sdlExceptionMessage exception
 ```
 
-**Resources are bracketed.** `withSdl`, `withWindow`, `withRenderer` and
-`withSurface` release their resources even when the body throws, so a program
-cannot leak a window by forgetting a destroy call.
+**Resources are bracketed and pixels have an owner.** Anything SDL allocates
+has a `with…` function that frees it, so a callback cannot leak:
+
+```haskell
+withSdl [Video] $ withWindow cfg \win ->     -- SDL_Quit, SDL_DestroyWindow
+  withRenderer win \renderer ->              -- SDL_DestroyRenderer
+    withSurface (Size 320 240) rgba8888 \s -> -- SDL_DestroySurface
+      withScreenPixels renderer \shot ->      -- readback, freed on return
+        saveBmp "screenshot.bmp" shot
+```
+
+A readback used to hand back a bare pointer the caller had to remember to
+free; `withScreenPixels` makes that impossible to get wrong.
 
 **Timing is a first-class module.** Frame loops need elapsed time and a cap;
 `SDL3.High.Time` supplies both, so examples do not hand-roll clocks:

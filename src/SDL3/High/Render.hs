@@ -94,7 +94,7 @@ module SDL3.High.Render
   , drawDebugText
 
     -- * Reading pixels back
-  , readPixels
+  , withReadPixels
   , readPixel
 
     -- * Escape hatch
@@ -515,19 +515,27 @@ withMaybeSDLRect Nothing act = act (constPtr nullPtr)
 withMaybeSDLRect (Just r) act = withSDLRect r act
 
 
--- | Access the renderer's current target as a pixel buffer.
+-- | Borrow the renderer's current target as a pixel buffer.
 --
--- This is a slow operation — SDL synchronises with the GPU — so it is for
--- screenshots and tests, not for a frame loop.
-readPixels :: Renderer -> IO (Ptr SDL.Surface.SDL_Surface)
-readPixels (Renderer ptr) = do
-  surface <- SDL.renderReadPixelsSafe ptr (constPtr nullPtr)
-  checkPtr "SDL_RenderReadPixels" surface
+-- The buffer is freed when your callback returns, so it cannot leak. This is a
+-- slow operation: SDL synchronises with the GPU and copies the whole target
+-- into system memory, so it is for screenshots and tests, not a frame loop.
+--
+-- The pointer is the raw @SDL_Surface@. "SDL3.High.Surface" wraps it in a
+-- safer type; prefer that module for pixel work.
+withReadPixels :: Renderer -> (Ptr SDL.Surface.SDL_Surface -> IO a) -> IO a
+withReadPixels (Renderer ptr) action =
+  bracket
+    (SDL.renderReadPixelsSafe ptr (constPtr nullPtr) >>= checkPtr "SDL_RenderReadPixels")
+    SDL.Surface.destroySurface
+    action
 
 -- | Read one pixel from the renderer's current target.
+--
+-- Reading a single pixel still costs a full GPU readback; use
+-- 'withReadPixels' to sample many at once.
 readPixel :: Renderer -> Int -> Int -> IO Color
-readPixel renderer x y = do
-  surface <- readPixels renderer
+readPixel renderer x y = withReadPixels renderer \surface ->
   alloca \r -> alloca \g -> alloca \b -> alloca \a -> do
     ok <- SDL.Surface.readSurfacePixelSafe surface (fromIntegral x) (fromIntegral y) r g b a
     check "SDL_ReadSurfacePixel" ok
