@@ -55,7 +55,7 @@ main = withSdl [Video, Events] do
         frameLoop renderer
 
   isQuit Quit = True
-  isQuit (KeyDown k) = isKey k ScancodeEscape
+  isQuit (KeyDown k) = isKey k KeyEscape
   isQuit _ = False
 ```
 
@@ -74,7 +74,8 @@ construction side, because the config's type is known from `withWindow`.
 | `SDL3.High.Init` | `withSdl`, `Subsystem`, app metadata, linked version |
 | `SDL3.High.Window` | `Window`, `WindowConfig`, flags, size/position, fullscreen |
 | `SDL3.High.Render` | `Renderer`, drawing primitives, clipping, VSync, pixel readback |
-| `SDL3.High.Events` | `Event`, polling, `Key`, window event types |
+| `SDL3.High.Events` | `Event`, polling, window event types |
+| `SDL3.High.Key` | `Key`, pattern synonyms for all 249 named keys |
 | `SDL3.High.Color` | `Color`, `FColor`, a named palette, pixel formats |
 | `SDL3.High.Geometry` | `Point`, `Size`, `Rect`, `FRect`, display bounds |
 | `SDL3.High.Surface` | CPU pixel buffers, filling, BMP I/O, reading the screen back |

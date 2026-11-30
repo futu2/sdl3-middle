@@ -128,7 +128,7 @@ isQuitEvent event = isEscape event
 
 -- | Is this the Escape key going down?
 isEscape :: Event -> Bool
-isEscape (KeyDown k) = isKey k ScancodeEscape
+isEscape (KeyDown k) = isKey k KeyEscape
 isEscape _ = False
 
 -- | The scale factor the C examples compute for a "grow and shrink over a few

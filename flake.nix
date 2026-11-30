@@ -133,6 +133,7 @@
             "LambdaCase"
             "NamedFieldPuns"
             "OverloadedStrings"
+            "PatternSynonyms"
             "RecordWildCards"
             "ScopedTypeVariables"
             "TupleSections"

@@ -11,7 +11,7 @@
 -- > events <- pollEvents
 -- > for_ events \case
 -- >   Quit -> done
--- >   KeyDown (KeyEvent code _) -> handle code
+-- >   KeyDown k | k.key == keyEscape -> quit
 -- >   _ -> pure ()
 module SDL3.High.Events
   ( -- * Polling
@@ -24,7 +24,6 @@ module SDL3.High.Events
     -- * Events
   , Event (..)
   , KeyEvent (..)
-  , Key (..)
   , isKey
   , MouseButton (..)
   , MouseMotion (..)
@@ -51,6 +50,7 @@ import Foreign.Storable (peek)
 import GHC.Records (getField)
 
 import SDL3.High.Geometry (FPoint (..))
+import SDL3.High.Key (Key (..), keyToScancode)
 import SDL3.High.Internal (cbool, peekTextConst, throwSdl)
 import SDL3.High.Window (WindowId (..))
 import SDL3.Sys.Events qualified as SDL
@@ -63,7 +63,7 @@ type EventHandle = SDL.SDL_Event
 
 -- | A keyboard action.
 data KeyEvent = KeyEvent
-  { scancode :: !SDL.Scancode.SDL_Scancode
+  { key :: !Key
   , repeated :: !Bool
   }
   deriving stock (Eq, Show)
@@ -179,6 +179,10 @@ waitEventTimeout ms =
 hasEvent :: EventType -> IO Bool
 hasEvent (EventType ty) = SDL.hasEventSafe ty
 
+-- | Test whether a key event is for a particular key.
+isKey :: KeyEvent -> Key -> Bool
+isKey event k = event.key == k
+
 -- | Human-readable name for a keycode, e.g. @Escape@.
 keyName :: SDL.Keycode.SDL_Keycode -> IO Text
 keyName code = peekTextConst =<< SDL.Keyboard.getKeyNameSafe code
@@ -210,7 +214,7 @@ decodeEvent eventPtr = do
   keyEvent = do
     ev <- peek eventPtr
     let SDL.SDL_KeyboardEvent {SDL.scancode = code, SDL.repeat = repeated} = getField @"key" ev
-    pure (KeyEvent code (cbool repeated))
+    pure (KeyEvent (Key code) (cbool repeated))
 
   mouseButtonEvent constructor = do
     ev <- peek eventPtr
@@ -288,105 +292,3 @@ buttonOf n = case n of
   5 -> ButtonX2
   other -> ButtonOther other
 
--- | The handful of physical keys a UI typically binds. The full set is
--- available from "SDL3.Sys.Scancode" if a program needs more.
-data Key
-  = ScancodeEscape
-  | ScancodeReturn
-  | ScancodeSpace
-  | ScancodeTab
-  | ScancodeBackspace
-  | ScancodeUp
-  | ScancodeDown
-  | ScancodeLeft
-  | ScancodeRight
-  | ScancodeA
-  | ScancodeB
-  | ScancodeC
-  | ScancodeD
-  | ScancodeE
-  | ScancodeF
-  | ScancodeG
-  | ScancodeH
-  | ScancodeI
-  | ScancodeJ
-  | ScancodeK
-  | ScancodeL
-  | ScancodeM
-  | ScancodeN
-  | ScancodeO
-  | ScancodeP
-  | ScancodeQ
-  | ScancodeR
-  | ScancodeS
-  | ScancodeT
-  | ScancodeU
-  | ScancodeV
-  | ScancodeW
-  | ScancodeX
-  | ScancodeY
-  | ScancodeZ
-  | ScancodeNum0
-  | ScancodeNum1
-  | ScancodeNum2
-  | ScancodeNum3
-  | ScancodeNum4
-  | ScancodeNum5
-  | ScancodeNum6
-  | ScancodeNum7
-  | ScancodeNum8
-  | ScancodeNum9
-  deriving stock (Eq, Ord, Show, Enum, Bounded)
-
--- | The SDL scancode for a named key.
-keyScancodeOf :: Key -> SDL.Scancode.SDL_Scancode
-keyScancodeOf = \case
-  ScancodeEscape -> SDL.Scancode.SDL_SCANCODE_ESCAPE
-  ScancodeReturn -> SDL.Scancode.SDL_SCANCODE_RETURN
-  ScancodeSpace -> SDL.Scancode.SDL_SCANCODE_SPACE
-  ScancodeTab -> SDL.Scancode.SDL_SCANCODE_TAB
-  ScancodeBackspace -> SDL.Scancode.SDL_SCANCODE_BACKSPACE
-  ScancodeUp -> SDL.Scancode.SDL_SCANCODE_UP
-  ScancodeDown -> SDL.Scancode.SDL_SCANCODE_DOWN
-  ScancodeLeft -> SDL.Scancode.SDL_SCANCODE_LEFT
-  ScancodeRight -> SDL.Scancode.SDL_SCANCODE_RIGHT
-  ScancodeA -> SDL.Scancode.SDL_SCANCODE_A
-  ScancodeB -> SDL.Scancode.SDL_SCANCODE_B
-  ScancodeC -> SDL.Scancode.SDL_SCANCODE_C
-  ScancodeD -> SDL.Scancode.SDL_SCANCODE_D
-  ScancodeE -> SDL.Scancode.SDL_SCANCODE_E
-  ScancodeF -> SDL.Scancode.SDL_SCANCODE_F
-  ScancodeG -> SDL.Scancode.SDL_SCANCODE_G
-  ScancodeH -> SDL.Scancode.SDL_SCANCODE_H
-  ScancodeI -> SDL.Scancode.SDL_SCANCODE_I
-  ScancodeJ -> SDL.Scancode.SDL_SCANCODE_J
-  ScancodeK -> SDL.Scancode.SDL_SCANCODE_K
-  ScancodeL -> SDL.Scancode.SDL_SCANCODE_L
-  ScancodeM -> SDL.Scancode.SDL_SCANCODE_M
-  ScancodeN -> SDL.Scancode.SDL_SCANCODE_N
-  ScancodeO -> SDL.Scancode.SDL_SCANCODE_O
-  ScancodeP -> SDL.Scancode.SDL_SCANCODE_P
-  ScancodeQ -> SDL.Scancode.SDL_SCANCODE_Q
-  ScancodeR -> SDL.Scancode.SDL_SCANCODE_R
-  ScancodeS -> SDL.Scancode.SDL_SCANCODE_S
-  ScancodeT -> SDL.Scancode.SDL_SCANCODE_T
-  ScancodeU -> SDL.Scancode.SDL_SCANCODE_U
-  ScancodeV -> SDL.Scancode.SDL_SCANCODE_V
-  ScancodeW -> SDL.Scancode.SDL_SCANCODE_W
-  ScancodeX -> SDL.Scancode.SDL_SCANCODE_X
-  ScancodeY -> SDL.Scancode.SDL_SCANCODE_Y
-  ScancodeZ -> SDL.Scancode.SDL_SCANCODE_Z
-  ScancodeNum0 -> SDL.Scancode.SDL_SCANCODE_0
-  ScancodeNum1 -> SDL.Scancode.SDL_SCANCODE_1
-  ScancodeNum2 -> SDL.Scancode.SDL_SCANCODE_2
-  ScancodeNum3 -> SDL.Scancode.SDL_SCANCODE_3
-  ScancodeNum4 -> SDL.Scancode.SDL_SCANCODE_4
-  ScancodeNum5 -> SDL.Scancode.SDL_SCANCODE_5
-  ScancodeNum6 -> SDL.Scancode.SDL_SCANCODE_6
-  ScancodeNum7 -> SDL.Scancode.SDL_SCANCODE_7
-  ScancodeNum8 -> SDL.Scancode.SDL_SCANCODE_8
-  ScancodeNum9 -> SDL.Scancode.SDL_SCANCODE_9
-
--- | Test whether a key event is for a particular key.
-isKey :: KeyEvent -> Key -> Bool
-isKey event key = event.scancode == keyScancodeOf key

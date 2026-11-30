@@ -29,6 +29,7 @@ library
       SDL3.High.Geometry
       SDL3.High.Init
       SDL3.High.Internal
+      SDL3.High.Key
       SDL3.High.Render
       SDL3.High.Surface
       SDL3.High.Time
@@ -53,6 +54,7 @@ library
       LambdaCase
       NamedFieldPuns
       OverloadedStrings
+      PatternSynonyms
       RecordWildCards
       ScopedTypeVariables
       TupleSections

@@ -6,6 +6,13 @@ adheres to the [Haskell Package Versioning Policy](https://pvp.haskell.org).
 
 ### Added
 
+- New `SDL3.High.Key` module: `Key` is a newtype over SDL's scancode with a
+  pattern synonym for all 249 keys SDL names (`KeyEscape`, `KeySpace`,
+  `KeyA`, `KeyF1`, `KeyKpEnter`, …). `KeyEvent` now carries a `Key` instead
+  of a raw `SDL_Scancode`, and `isKey` compares keys directly:
+  `KeyDown k | k.key == KeyEscape -> quit`. SDL's `SCANCODE_UP`/`DOWN`
+  patterns are exported as `KeyCursorUp`/`KeyCursorDown` to avoid clashing
+  with the `KeyUp`/`KeyDown` event constructors.
 - New `SDL3.High.Surface` module: CPU pixel buffers with `withSurface`,
   `createSurface`, `surfaceSize`, `surfaceFormat`, `surfacePitch`,
   `fillSurface`, `fillSurfaceRect`, `readSurfacePixel`, `loadBmp`, `saveBmp`,

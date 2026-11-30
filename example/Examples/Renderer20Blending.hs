@@ -86,8 +86,8 @@ example =
   -- callback; the runner hands the event here before the frame is drawn.
   press st event = case event of
     KeyDown k
-      | isKey k ScancodeUp -> pure (bump 8 st)
-      | isKey k ScancodeDown -> pure (bump (-8) st)
+      | isKey k KeyCursorUp -> pure (bump 8 st)
+      | isKey k KeyCursorDown -> pure (bump (-8) st)
     _ -> pure st
   bump delta st =
     let current = fromIntegral (st.alpha) :: Int
