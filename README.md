@@ -510,6 +510,37 @@ nix build .#sdl3     # build library + executable + tests through Nix
 The cabal file is **generated**: package metadata, modules, dependencies and
 extensions all live in `flake.nix`. Edit there and re-run `nix run .#gen-cabal`.
 
+### New files must be committed before Nix can see them
+
+A flake copies its source tree into the Nix store using git, and **git only
+includes files it is tracking**. An untracked file is invisible to `nix build`,
+which fails with a misleading error rather than a "file not found":
+
+```
+error: Could not find module 'SDL3.High.Whatever'
+```
+
+The file is right there on disk; it just was not added. This is the single most
+common way to waste time on this project, so:
+
+```sh
+git add src/SDL3/High/NewModule.hs   # before nix build, not after
+git status --short                    # should not list ?? paths you expect to compile
+```
+
+`cabal build` inside `nix develop` does see untracked files, because it reads
+the working tree directly. That difference is what makes the failure
+surprising: the module compiles locally and then vanishes in `nix build`.
+
+To confirm a checkout is complete before trusting a Nix result:
+
+```sh
+comm -23 <(find . -path ./dist-newstyle -prune -o -type f -print | sed 's|^\./||' | sort) \
+         <(git ls-files | sort)
+```
+
+An empty result means every file on disk is tracked.
+
 ### Why `flake.nix` builds the bindings itself
 
 `packages.sdl3.overrides.sdl3-bindgen-sys` does not take the package nixpkgs
