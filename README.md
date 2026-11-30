@@ -78,6 +78,9 @@ construction side, because the config's type is known from `withWindow`.
 | `SDL3.High.Joystick` | raw devices: axes, buttons and hats by index |
 | `SDL3.High.Key` | `Key`, pattern synonyms for all 249 named keys |
 | `SDL3.High.App` | `runApp`, `runFrames`, frame pacing, cooperative quit |
+| `SDL3.High.Clipboard` | clipboard and primary selection, text and MIME types |
+| `SDL3.High.Power` | battery state and charge level |
+| `SDL3.High.Locale` | the user's preferred languages |
 | `SDL3.High.Color` | `Color`, `FColor`, a named palette, pixel formats |
 | `SDL3.High.Gamepad` | `Gamepad`, identity by role, axes, buttons, rumble |
 | `SDL3.High.Geometry` | `Point`, `Size`, `Rect`, `FRect`, display bounds |
@@ -336,8 +339,8 @@ What the loop gives you, without the boilerplate:
 
 ## Ported SDL3 examples
 
-Every example in SDL's own `examples/renderer/` directory and all five from
-`examples/input/` have been ported as a
+Every example in SDL's own `examples/renderer/` and `examples/input/`
+directories, and three of the four from `examples/misc/`, have been ported as a
 module under `example/Examples/`, and they share one executable:
 
 ```sh
@@ -366,6 +369,9 @@ The ported set:
 | `renderer/debug-text` | SDL's built-in 8x8 debug font |
 | `renderer/affine-textures` | a rotating 3D cube via affine texture mapping |
 | `renderer/blending` | the blend modes side by side |
+| `misc/power` | battery state and charge |
+| `misc/clipboard` | reading and writing the clipboard |
+| `misc/locale` | choosing a language from the user's preferences |
 | `input/joystick-polling` | raw axes, buttons and hats by index |
 | `input/joystick-events` | the same, event-driven, with hotplug |
 | `input/gamepad-polling` | the polling input style, drawing live pad state |

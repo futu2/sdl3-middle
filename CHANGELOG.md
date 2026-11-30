@@ -24,6 +24,17 @@ adheres to the [Haskell Package Versioning Policy](https://pvp.haskell.org).
 
 ### Added
 
+- New `SDL3.High.Power` module: `powerInfo` reports battery state, percentage
+  and remaining time, with `onBattery`/`isCharging`/`hasBattery` for the
+  common questions. Unknown values are `Nothing` rather than sentinel
+  numbers.
+- New `SDL3.High.Clipboard` module: `copyText`/`pasteText`/`hasText`, the X11
+  primary selection, and `clipboardMimeTypes`/`readClipboard` for other
+  formats.
+- New `SDL3.High.Locale` module: `preferredLocales` returns the user's ordered
+  language preferences, with `localeTag` and `matchesLanguage` for picking one.
+- Ported `examples/misc/01-power`, `02-clipboard` and `03-locale`.
+
 - New `SDL3.High.Joystick` module: raw devices addressed by index, for
   hardware that is not a gamepad. `JoystickId`, `withJoystick`,
   `joystickAxes`/`joystickButtons`/`joystickHats` for the device's shape,
