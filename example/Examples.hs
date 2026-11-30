@@ -23,6 +23,7 @@ import Examples.Input05GamepadRumble qualified as GamepadRumble
 import Examples.Misc01Power qualified as Power
 import Examples.Misc02Clipboard qualified as Clipboard
 import Examples.Misc03Locale qualified as Locale
+import Examples.Misc04Dialog qualified as DialogExample
 import Examples.Renderer01Clear qualified as Clear
 import Examples.Renderer02Primitives qualified as Primitives
 import Examples.Renderer03Lines qualified as Lines
@@ -47,6 +48,7 @@ examples =
   [ ("misc/power", Power.example)
   , ("misc/clipboard", Clipboard.example)
   , ("misc/locale", Locale.example)
+  , ("misc/dialog", DialogExample.example)
   , ("input/joystick-polling", JoystickPolling.example)
   , ("input/joystick-events", JoystickEvents.example)
   , ("input/gamepad-polling", GamepadPolling.example)

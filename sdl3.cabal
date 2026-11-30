@@ -27,6 +27,7 @@ library
       SDL3.High.App
       SDL3.High.Clipboard
       SDL3.High.Color
+      SDL3.High.Dialog
       SDL3.High.Events
       SDL3.High.Gamepad
       SDL3.High.Geometry
@@ -88,6 +89,7 @@ executable sdl3
       Examples.Misc01Power
       Examples.Misc02Clipboard
       Examples.Misc03Locale
+      Examples.Misc04Dialog
       Examples.Renderer01Clear
       Examples.Renderer02Primitives
       Examples.Renderer03Lines
