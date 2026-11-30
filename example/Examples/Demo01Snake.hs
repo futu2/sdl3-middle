@@ -8,7 +8,14 @@
 -- cell, and mutates it as the snake moves. This port keeps the board as an
 -- immutable 'IntMap' of cells and computes each step as a pure function, which
 -- makes the rules easier to read and impossible to leave half-applied.
-module Examples.Demo01Snake (example) where
+module Examples.Demo01Snake
+  ( example
+    -- * Game logic, exposed so the test suite can drive it
+  , World (..)
+  , Direction (..)
+  , initialWorld
+  , step
+  ) where
 
 import Data.IORef (IORef, newIORef, readIORef, writeIORef)
 import Data.Map.Strict (Map)
@@ -54,8 +61,13 @@ data World = World
   , headAt :: !(Int, Int)
   , tailAt :: !(Int, Int)
   , nextDirection :: !Direction
-  , -- | Steps to wait before the tail moves; grows when food is eaten.
-    tailHold :: !Int
+  , -- | How many more steps the tail stays put.
+    --
+    -- Zero means the tail moves as usual. Eating food sets it to one, so the
+    -- snake ends up a cell longer; each step spends one. Treating this as a
+    -- countdown that food keeps refilling is what let the body grow without
+    -- bound.
+    pendingGrowth :: !Int
   , occupied :: !Int
   }
 
@@ -122,25 +134,39 @@ initialWorld = foldl' (\w _ -> addFood w) base [1 :: Int .. 4]
       , headAt = (cx, cy)
       , tailAt = (cx, cy)
       , nextDirection = DirRight
-      , tailHold = 4
+      , pendingGrowth = 0
       , occupied = 1
       }
   cx = boardWidth `div` 2
   cy = boardHeight `div` 2
 
--- | Place one piece of food somewhere free.
+-- | Place one piece of food on a random free cell.
+--
+-- Random rather than the first free cell: scanning in a fixed order puts every
+-- morsel in the same corner, so a snake that patrols the middle never meets one
+-- and the game looks broken.
 addFood :: World -> World
-addFood world = case firstFree world.cells of
-  Nothing -> world
-  Just position -> world {cells = Map.insert position FoodCell world.cells, occupied = world.occupied + 1}
-
--- | The first free cell, scanning in a fixed order so a restart is
--- reproducible.
-firstFree :: Map (Int, Int) Cell -> Maybe (Int, Int)
-firstFree cells = go [(x, y) | y <- [0 .. boardHeight - 1], x <- [0 .. boardWidth - 1]]
+addFood world = case freeCells world.cells of
+  [] -> world
+  positions -> case pick positions of
+    Nothing -> world
+    Just position -> world {cells = Map.insert position FoodCell world.cells}
  where
-  go [] = Nothing
-  go (p : rest) = if Map.member p cells then go rest else Just p
+  -- A cheap deterministic shuffle: the game does not need cryptographic
+  -- randomness, only somewhere different each time.
+  pick positions =
+    let n = length positions
+        index = fromIntegral (world.occupied * 7 + Map.size world.cells * 13) `mod` max 1 n
+     in if n == 0 then Nothing else Just (positions !! index)
+
+-- | Every cell that is currently empty.
+freeCells :: Map (Int, Int) Cell -> [(Int, Int)]
+freeCells cells =
+  [ (x, y)
+  | y <- [0 .. boardHeight - 1]
+  , x <- [0 .. boardWidth - 1]
+  , not (Map.member (x, y) cells)
+  ]
 
 -- | Advance the game by one step.
 step :: World -> World
@@ -150,28 +176,49 @@ step world
   | otherwise = moved
  where
   moved = advance world
-  collided = case Map.lookup moved.headAt moved.cells of
-    Just (SnakeCell _) -> True
-    _ -> False
-  ateFood = moved.occupied > world.occupied
-  grow w = addFood w {tailHold = w.tailHold + 1}
+  collided = hitsSelf world (wrap (move world.nextDirection world.headAt))
+  ateFood = Map.member moved.headAt world.cells && isFood moved.headAt world
+  grow w = addFood w {pendingGrowth = w.pendingGrowth + 1, occupied = w.occupied + 1}
+
+-- | Will the head land on the body?
+--
+-- The tail cell is exempt when the tail is about to move, because the snake is
+-- vacating it in the same step; counting it would make a one-cell snake die
+-- immediately.
+hitsSelf :: World -> (Int, Int) -> Bool
+hitsSelf world position = case Map.lookup position world.cells of
+  Just (SnakeCell _) -> position /= vacating
+  _ -> False
+ where
+  vacating = if world.pendingGrowth == 0 then world.tailAt else (-1, -1)
+
+-- | Did the snake move onto food?
+isFood :: (Int, Int) -> World -> Bool
+isFood position world = case Map.lookup position world.cells of
+  Just FoodCell -> True
+  _ -> False
 
 -- | Move both ends of the snake by one cell.
 advance :: World -> World
 advance world =
   world
-    { cells = withHead
+    { cells = withTail
     , headAt = newHead
     , tailAt = newTail
     , nextDirection = world.nextDirection
-    , tailHold = max 1 (world.tailHold - 1)
+    , pendingGrowth = max 0 (world.pendingGrowth - 1)
     , occupied = world.occupied
     }
  where
   newHead = wrap (move world.nextDirection world.headAt)
-  withHead = Map.insert world.headAt (SnakeCell world.nextDirection) (Map.insert newHead (SnakeCell world.nextDirection) world.cells)
-  -- The tail only moves once its hold expires.
-  newTail = if world.tailHold <= 1 then wrap (move (tailDirection world) world.tailAt) else world.tailAt
+  -- Insert the new head, then drop the old tail cell unless the snake is
+  -- growing. Without the delete the body only ever grows and the snake looks
+  -- frozen: the head moves but nothing else does.
+  withHead = Map.insert newHead (SnakeCell world.nextDirection) world.cells
+  newTail = if world.pendingGrowth == 0 then wrap (move (tailDirection world) world.tailAt) else world.tailAt
+  withTail
+    | world.pendingGrowth == 0 = Map.delete world.tailAt withHead
+    | otherwise = withHead
 
 tailDirection :: World -> Direction
 tailDirection world = case Map.lookup world.tailAt world.cells of

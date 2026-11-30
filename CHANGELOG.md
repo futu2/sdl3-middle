@@ -6,6 +6,14 @@ adheres to the [Haskell Package Versioning Policy](https://pvp.haskell.org).
 
 ### Fixed
 
+- The snake demo did not actually play. The body was never trimmed, so the
+  snake only grew; the collision check ran against the world *after* the move,
+  so the freshly inserted head was always found and the game reset every step;
+  and the "time to wait before the tail moves" counter was refilled by eating,
+  so a snake that ate anything grew without bound. The counter is now a
+  `pendingGrowth` countdown that food sets to one and each step spends, the
+  tail cell is deleted when nothing is queued, and collision is decided against
+  the pre-move world with the vacating tail exempt.
 - `createShader` hard-coded `num_storage_buffers` to zero, so a vertex shader
   that read a storage buffer drew nothing at all, with no error from SDL. The
   counts are now explicit in `ShaderBindings`.
