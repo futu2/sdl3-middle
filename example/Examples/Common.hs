@@ -2,22 +2,35 @@
 --
 -- Each module in this tree mirrors one program from SDL's own @examples/@
 -- directory. Those use the @SDL_AppInit@ / @SDL_AppEvent@ / @SDL_AppIterate@ /
--- @SDL_AppQuit@ callback protocol; this module turns it into a plain loop, so
--- an example body can stay close to the C original instead of repeating the
--- window, event and teardown plumbing.
+-- @SDL_AppQuit@ callback protocol, which "SDL3.High.App" already expresses as
+-- a value. This module adds only what is specific to mirroring the C
+-- originals: an 'Example' that can be listed and run by name, plus the small
+-- helpers the C examples share.
+--
+-- The examples keep the C original's structure — a state value threaded
+-- through an event handler and a frame callback — so that a reader can compare
+-- the two side by side.
 module Examples.Common
-  ( Env (..)
-  , Example (title, size, run)
+  ( -- * Examples
+    Example (title, size, run)
+
+    -- * Building an example
   , mkExample
   , mkExampleWith
-  , isEscape
-  , checkerPixels
+
+    -- * Re-exported from the library
+  , AppEnv (..)
+  , Env
+  , isQuitEvent
+
+    -- * Helpers the C examples share
   , checkerTexture
+  , checkerPixels
   , rgbF
   , oscillatingScale
   ) where
 
-import Data.IORef (IORef, newIORef, readIORef, writeIORef)
+import Data.IORef (newIORef, readIORef, writeIORef)
 import Data.Text (Text)
 import Data.Word (Word32, Word64)
 import Foreign.Marshal.Alloc (mallocBytes)
@@ -25,105 +38,96 @@ import Foreign.Ptr (Ptr, castPtr)
 import Foreign.Storable (pokeElemOff)
 
 import SDL3.High
-import SDL3.High.Time qualified as Time
 
--- | What every example receives once its window and renderer exist.
-data Env = Env
-  { window :: Window
-  , renderer :: Renderer
-  , version :: Version
-  , quit :: IORef Bool
-  }
+-- | The C originals call their per-example context whatever they like; the
+-- examples here use one name for it, so the modules read uniformly.
+type Env = AppEnv
 
--- | An example whose per-frame state is hidden behind a closure.
+-- | An example that can be listed and run by name.
 --
--- The C originals keep their state in file-scope statics. Hiding it behind a
--- closure lets every example be stored in one list, whatever its state type.
+-- The per-frame state is hidden inside 'run', so examples with different
+-- state types live in one list.
 data Example = Example
   { title :: Text
   , size :: Size
   , run :: IO ()
   }
 
--- | Build an 'Example' from the callback protocol.
+-- | Build an 'Example' from the same three callbacks the C originals use.
+--
+-- Neither callback changes the state: the clock drives the animation, as it
+-- does in most of the C originals.
 mkExample
   :: Text
   -- ^ window title, matching SDL's @examples/...@ path
   -> Size
-  -> (Env -> IO state)
-  -> (Env -> state -> Event -> IO ())
-  -> (Env -> state -> IO ())
+  -> (AppEnv -> IO state)
+  -- ^ @SDL_AppInit@
+  -> (AppEnv -> state -> Event -> IO ())
+  -- ^ @SDL_AppEvent@
+  -> (AppEnv -> state -> IO ())
+  -- ^ @SDL_AppIterate@
   -> Example
-mkExample title logicalSize onInit onEvent onFrame =
-  mkExampleWith
-    title
+mkExample exampleTitle logicalSize onInit onEvent onFrame =
+  build
+    exampleTitle
     logicalSize
     onInit
     (\env state event -> onEvent env state event >> pure state)
     (\env state -> onFrame env state >> pure state)
 
--- | Like 'mkExample', but both callbacks may return a new state.
+-- | Like 'mkExample', but the frame callback may also advance the state.
+--
+-- The C originals mutate file-scope statics from @SDL_AppIterate@; examples
+-- that move their objects by a per-frame delta need the same thing, so the
+-- state is held in a reference the loop threads through both callbacks.
 mkExampleWith
   :: Text
   -> Size
-  -> (Env -> IO state)
-  -> (Env -> state -> Event -> IO state)
-  -> (Env -> state -> IO state)
+  -> (AppEnv -> IO state)
+  -> (AppEnv -> state -> Event -> IO state)
+  -> (AppEnv -> state -> IO state)
   -> Example
-mkExampleWith title logicalSize onInit onEvent onFrame =
+mkExampleWith = build
+
+-- | The shared implementation: hold the example's state in a reference so
+-- either callback can replace it, then hand the work to 'runApp'.
+build
+  :: Text
+  -> Size
+  -> (AppEnv -> IO state)
+  -> (AppEnv -> state -> Event -> IO state)
+  -> (AppEnv -> state -> IO state)
+  -> Example
+build exampleTitle logicalSize onInit onEvent onFrame =
   Example
-    { title = title
+    { title = exampleTitle
     , size = logicalSize
-    , run = withSdl [Video, Events] do
-        setAppMetadata
-          AppMetadata
-            { name = title
-            , version = "1.0"
-            , identifier = "com.example." <> title
+    , run =
+        runApp
+          App
+            { appTitle = exampleTitle
+            , appSize = logicalSize
+            , appResizable = True
+            , appInit = \env -> newIORef =<< onInit env
+            , appEvent = \env ref event -> do
+                state <- readIORef ref
+                state' <- onEvent env state event
+                writeIORef ref state'
+                pure ref
+            , appFrame = \env ref -> do
+                state <- readIORef ref
+                state' <- onFrame env state
+                writeIORef ref state'
+            , appFrameRate = atMost 60
+            -- The C examples run until the user closes them, so does this.
+            , appDuration = Nothing
             }
-        withWindow
-          defaultWindowConfig
-            { title = title
-            , size = logicalSize
-            , flags = flagResizable
-            }
-          \window ->
-            withRenderer window \renderer -> do
-              setLogicalSize renderer logicalSize
-              quitRef <- newIORef False
-              version <- getVersion
-              let env = Env {window = window, renderer = renderer, version = version, quit = quitRef}
-              initial <- onInit env
-              stateRef <- newIORef initial
-              loop env stateRef
     }
- where
-  loop env stateRef = do
-    frameStart <- Time.now
-    events <- pollEvents
-    state <- readIORef stateRef
-    state' <- foldEvents env onEvent state events
-    writeIORef stateRef state'
-    stop <- readIORef (env.quit)
-    if stop || any isQuitEvent events
-      then pure ()
-      else do
-        next <- onFrame env state'
-        writeIORef stateRef next
-        present (env.renderer)
-        elapsed <- Time.nanosSince frameStart
-        Time.limitFrameRate 60 elapsed
-        loop env stateRef
 
-  foldEvents _ _ st [] = pure st
-  foldEvents env handle st (event : rest) = do
-    st' <- handle env st event
-    foldEvents env handle st' rest
-
--- | Is this the Escape key going down?
-isEscape :: Event -> Bool
-isEscape (KeyDown k) = isKey k KeyEscape
-isEscape _ = False
+-- | A float colour from 0-255 components.
+rgbF :: Int -> Int -> Int -> FColor
+rgbF r g b = toFColor (rgb (fromIntegral r) (fromIntegral g) (fromIntegral b))
 
 -- | The scale factor the C examples compute for a "grow and shrink over a few
 -- seconds" animation.
@@ -136,17 +140,13 @@ oscillatingScale ms =
  where
   direction = if ms `mod` 2000 >= 1000 then 1 else -1
 
--- | A float colour from 0-255 components.
-rgbF :: Int -> Int -> Int -> FColor
-rgbF r g b = toFColor (rgb (fromIntegral r) (fromIntegral g) (fromIntegral b))
-
 -- | A pixel buffer holding a checkerboard, in @RGBA8888@.
 --
 -- This stands in for the @sample.png@ the C examples load: the bindings do
 -- not include SDL_image, so examples that need an image generate one.
 checkerPixels :: Int -> Int -> Int -> IO (Ptr Word32)
 checkerPixels width height cell = do
-  buf <- mallocBytes (max 1 (width * height * 4)) :: IO (Ptr Word32)
+  buf <- mallocBytes (max 1 (width * height * 4))
   mapM_ (write buf) [0 .. width * height - 1]
   pure (castPtr buf)
  where
@@ -155,7 +155,7 @@ checkerPixels width height cell = do
         y = i `div` width
         on = ((x `div` cell) + (y `div` cell)) `mod` 2 == 0
         c = if on then 0xFFFFFFFF else 0xFF3F6FA8
-    pokeElemOff buf i c
+    pokeElemOff (buf :: Ptr Word32) i c
 
 -- | Build a texture holding a checkerboard.
 checkerTexture :: Renderer -> Int -> Int -> IO Texture

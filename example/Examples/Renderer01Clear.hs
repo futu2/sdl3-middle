@@ -4,7 +4,6 @@
 -- every frame, fading smoothly between hues.
 module Examples.Renderer01Clear (example) where
 
-
 import SDL3.High
 import SDL3.High.Time qualified as Time
 import Examples.Common
