@@ -2,10 +2,11 @@
 -- SDL calls without needing a display.
 module Main (main) where
 
-import Control.Exception (try)
+import Control.Exception (bracket, try)
 import Data.Either (isLeft)
 import Data.List (nub)
 import Data.IORef (IORef, modifyIORef', newIORef, readIORef)
+import System.Directory qualified as System.Directory
 import System.Environment (lookupEnv, setEnv)
 import System.Exit (exitFailure)
 import Test.HUnit
@@ -46,6 +47,7 @@ tests =
     , TestLabel "locale" localeTests
     , TestLabel "power" powerTests
     , TestLabel "clipboard" clipboardTests
+    , TestLabel "storage" storageTests
     ]
 
 geometryTests :: Test
@@ -354,6 +356,75 @@ clipboardTests =
           contents <- pasteText
           assertEqual "agreement" (maybe False (const True) contents) present
     ]
+
+-- | Storage is testable without hardware: point it at a scratch directory and
+-- exercise the round trip. The tests clean up after themselves.
+storageTests :: Test
+storageTests =
+  TestList
+    [ "a file written can be read back" ~:
+        withScratchStorage \storage -> do
+          writeStorageText storage "hello.txt" "hello, world"
+          contents <- readStorageText storage "hello.txt"
+          assertEqual "contents" (Just "hello, world") contents
+    , "a missing file reports no size" ~:
+        withScratchStorage \storage -> do
+          size <- fileSize storage "absent.txt"
+          assertEqual "size" Nothing size
+    , "a missing file reports not existing" ~:
+        withScratchStorage \storage -> do
+          present <- fileExists storage "absent.txt"
+          assertBool "absent" (not present)
+    , "a written file reports existing" ~:
+        withScratchStorage \storage -> do
+          writeStorageText storage "present.txt" "x"
+          present <- fileExists storage "present.txt"
+          assertBool "present" present
+    , "the reported size matches the bytes written" ~:
+        withScratchStorage \storage -> do
+          writeStorageText storage "sized.txt" "1234567890"
+          size <- fileSize storage "sized.txt"
+          assertEqual "size" (Just 10) size
+    , "writing replaces the previous contents" ~:
+        withScratchStorage \storage -> do
+          writeStorageText storage "replace.txt" "first"
+          writeStorageText storage "replace.txt" "second"
+          contents <- readStorageText storage "replace.txt"
+          assertEqual "contents" (Just "second") contents
+    , "an empty file reads back empty" ~:
+        withScratchStorage \storage -> do
+          writeStorageText storage "empty.txt" ""
+          contents <- readStorageText storage "empty.txt"
+          assertEqual "contents" (Just "") contents
+    , "removing a file makes it absent" ~:
+        withScratchStorage \storage -> do
+          writeStorageText storage "gone.txt" "bye"
+          removeStoragePath storage "gone.txt"
+          present <- fileExists storage "gone.txt"
+          assertBool "absent" (not present)
+    ]
+
+-- | A fresh store per test, removed afterwards so runs do not accumulate
+-- files. SDL's file storage needs a real directory, so the suite writes under
+-- the build directory rather than /tmp.
+withScratchStorage :: (Storage -> IO a) -> IO a
+withScratchStorage action =
+  bracket acquire release action
+ where
+  scratch = "dist-newstyle/storage-test-scratch"
+  acquire = do
+    createDirectoryIfMissing scratch
+    openFileStorage scratch >>= \storage -> do
+      ready <- waitUntilReady storage 5
+      assertBool "storage should become ready" ready
+      pure storage
+  release storage = do
+    closeStorage storage
+    _ <- System.Directory.removeDirectoryRecursive scratch
+    pure ()
+  createDirectoryIfMissing path = do
+    _ <- System.Directory.createDirectoryIfMissing True path
+    pure ()
 
 
 renderTests :: Test

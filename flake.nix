@@ -161,7 +161,7 @@
         test = {
           enable = true;
           source-dirs = "test";
-          dependencies = ["sdl3" "HUnit"];
+          dependencies = ["sdl3" "HUnit" "directory"];
           default-extensions = [
             "BlockArguments"
             "DuplicateRecordFields"
