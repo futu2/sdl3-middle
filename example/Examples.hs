@@ -16,8 +16,10 @@ import Data.Text (Text)
 
 import Examples.Common (Example (..))
 import Examples.Asyncio01LoadBitmaps qualified as AsyncioLoadBitmaps
+import Examples.CamInfo qualified as CamInfo
 import Examples.Demo02Woodeneye qualified as DemoWoodeneye
 import Examples.Demo03InfiniteMonkeys qualified as DemoMonkeys
+import Examples.Demo04Bytepusher qualified as DemoBytepusher
 import Examples.GpuInfo qualified as GpuInfo
 import Examples.Demo01Snake qualified as DemoSnake
 import Examples.Audio01SimplePlayback qualified as AudioSimplePlayback
@@ -57,9 +59,11 @@ import Examples.Renderer20Blending qualified as Blending
 -- | Every ported example, keyed by the path SDL uses for it.
 examples :: [(Text, Example)]
 examples =
-  [ ("gpu-info", GpuInfo.example)
+  [ ("cam-info", CamInfo.example)
+  , ("gpu-info", GpuInfo.example)
   , ("demo/woodeneye-008", DemoWoodeneye.example)
   , ("demo/infinite-monkeys", DemoMonkeys.example)
+  , ("demo/bytepusher", DemoBytepusher.example)
   , ("demo/snake", DemoSnake.example)
   , ("asyncio/load-bitmaps", AsyncioLoadBitmaps.example)
   , ("pen/drawing-lines", PenDrawingLines.example)

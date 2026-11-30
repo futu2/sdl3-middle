@@ -146,18 +146,12 @@ closeCamera (Camera ptr) = SDL.closeCamera ptr
 -- Returns 'Nothing' when the camera has produced nothing since the last call,
 -- which is normal: a camera runs at its own frame rate, not the program's.
 acquireFrame :: Camera -> IO (Maybe Surface)
-acquireFrame (Camera ptr) = do
-  -- Some drivers return a non-null but unusable pointer until the device is
-  -- streaming; asking for permission state first keeps this safe.
-  permitted <- permissionState (Camera ptr)
-  case permitted of
-    PermissionDenied -> pure Nothing
-    _ ->
-      alloca \timestampPtr -> do
-        surface <- SDL.acquireCameraFrameSafe ptr timestampPtr
-        if surface == nullPtr
-          then pure Nothing
-          else Just <$> adoptSurface surface
+acquireFrame (Camera ptr) =
+  alloca \timestampPtr -> do
+    surface <- SDL.acquireCameraFrameSafe ptr timestampPtr
+    if surface == nullPtr
+      then pure Nothing
+      else Just <$> adoptSurface surface
 
 -- | Give a frame back to the camera.
 --
