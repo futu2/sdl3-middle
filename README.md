@@ -309,6 +309,18 @@ withDevice \device -> do
 Nothing happens on the GPU until `submitCommandBuffer`. A command buffer is the
 unit of work, and the draw calls in it are only recorded, not executed.
 
+Buffer constructors initialize the whole buffer: pass the exact byte length of
+its contents. `writeTexture` likewise expects four bytes per pixel. Both reject
+mismatches before allocating a transfer buffer.
+
+GPU resources can be released without closing their device. Pair each creation
+with its release on the same device, for example:
+
+```haskell
+bracket (createBuffer device VertexBuffer (ByteString.length vertices) vertices)
+        (releaseBuffer device) $ \mesh -> drawScene mesh
+```
+
 ### Shaders are authored to SDL's set layout
 
 SPIR-V shaders must follow a fixed binding convention, and getting it wrong does
@@ -380,7 +392,12 @@ pixels <- readTexture device target width height
 saveTexturePpm device target width height "out.ppm"
 ```
 
-Both synchronise with the GPU, so they belong in tests and screenshots, not in a
+`readTexture` and `writeTexture` operate on a top-left rectangle in the texture’s
+native RGBA8 or BGRA8 byte order. Rows are tightly packed, even for a partial
+rectangle. `readStorageBuffer` takes a count of floats from the start of the
+buffer; zero returns `[]`. Out-of-bounds transfers raise `SdlException`.
+
+Both readback functions synchronise with the GPU for nonempty reads, so they belong in tests and screenshots, not in a
 frame loop. PPM is used for diagnostics because it has no channel-order
 ambiguity — the header says `P6` and the body is three bytes per pixel, red
 first. BMP round-trips through an SDL surface involve both a format conversion

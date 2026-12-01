@@ -31,13 +31,15 @@ module SDL3.Middle.Clipboard
   , clearClipboard
   ) where
 
+import Data.ByteString (ByteString)
+import Data.ByteString qualified as ByteString
 import Data.Text (Text)
 import Foreign.Marshal.Alloc (alloca)
 import Foreign.Marshal.Array (peekArray)
 import Foreign.Ptr (castPtr, nullPtr)
 import Foreign.Storable (peek)
 
-import SDL3.Middle.Internal (check, constPtr, peekText, peekTextConst, withText)
+import SDL3.Middle.Internal (check, constPtr, failWith, withSdlAllocation, peekText, peekTextConst, withText)
 import SDL3.Sys.Clipboard qualified as SDL
 
 -- | Put text on the clipboard, replacing what was there.
@@ -55,8 +57,7 @@ pasteText = do
   present <- hasText
   if not present
     then pure Nothing
-    else do
-      raw <- SDL.getClipboardTextSafe
+    else withSdlAllocation SDL.getClipboardTextSafe \raw ->
       if raw == nullPtr
         then pure Nothing
         else Just <$> peekText raw
@@ -78,8 +79,7 @@ pastePrimarySelection = do
   present <- hasPrimarySelection
   if not present
     then pure Nothing
-    else do
-      raw <- SDL.getPrimarySelectionTextSafe
+    else withSdlAllocation SDL.getPrimarySelectionTextSafe \raw ->
       if raw == nullPtr
         then pure Nothing
         else Just <$> peekText raw
@@ -91,24 +91,27 @@ hasPrimarySelection = SDL.hasPrimarySelectionTextSafe
 -- | The formats the clipboard can supply, e.g. @text\/plain@ or
 -- @image\/png@.
 clipboardMimeTypes :: IO [Text]
-clipboardMimeTypes = alloca \countPtr -> do
-  array <- SDL.getClipboardMimeTypesSafe countPtr
-  if array == nullPtr
-    then pure []
-    else do
-      count <- peek countPtr
-      entries <- peekArray (max 0 (fromIntegral count)) array
-      mapM (peekTextConst . constPtr) entries
+clipboardMimeTypes = alloca \countPtr ->
+  withSdlAllocation (SDL.getClipboardMimeTypesSafe countPtr) \array ->
+    if array == nullPtr
+      then pure []
+      else do
+        count <- peek countPtr
+        entries <- peekArray (max 0 (fromIntegral count)) array
+        mapM (peekTextConst . constPtr) entries
 
--- | Fetch the clipboard in a particular format.
-readClipboard :: Text -> IO (Maybe Text)
+-- | Fetch exactly the bytes supplied for a MIME type, without interpreting
+-- them as text. Use 'pasteText' for UTF-8 text.
+readClipboard :: Text -> IO (Maybe ByteString)
 readClipboard mime =
   withText mime \cmime ->
-    alloca \sizePtr -> do
-      raw <- SDL.getClipboardDataSafe (constPtr cmime) sizePtr
-      if raw == nullPtr
-        then pure Nothing
-        else Just <$> peekText (castPtr raw)
+    alloca \sizePtr ->
+      withSdlAllocation (SDL.getClipboardDataSafe (constPtr cmime) sizePtr) \raw ->
+        if raw == nullPtr then pure Nothing else do
+          size <- peek sizePtr
+          if toInteger size > toInteger (maxBound :: Int)
+            then failWith "clipboard data is too large for a ByteString"
+            else Just <$> ByteString.packCStringLen (castPtr raw, fromIntegral size)
 
 -- | Empty the clipboard.
 clearClipboard :: IO ()

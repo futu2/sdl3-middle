@@ -208,5 +208,6 @@ test-suite sdl3-middle-test
     , base
     , bytestring
     , directory
+    , sdl3-bindgen-sys
     , sdl3-middle
   default-language: GHC2021

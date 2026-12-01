@@ -166,7 +166,7 @@
         test = {
           enable = true;
           source-dirs = "test";
-          dependencies = ["sdl3-middle" "HUnit" "directory" "bytestring"];
+          dependencies = ["sdl3-middle" "sdl3-bindgen-sys" "HUnit" "directory" "bytestring"];
           default-extensions = [
             "BlockArguments"
             "DuplicateRecordFields"

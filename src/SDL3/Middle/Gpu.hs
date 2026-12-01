@@ -49,6 +49,7 @@ module SDL3.Middle.Gpu
   , beginRenderPass
   , endRenderPass
   , DepthTexture
+  , releaseDepthTexture
   , depthTextureHandle
   , createDepthTexture
   , DepthTarget (..)
@@ -59,15 +60,18 @@ module SDL3.Middle.Gpu
     -- * Shader formats
   , ShaderFormat (..)
   , Shader
+  , releaseShader
   , ShaderStage (..)
   , createShader
   , ShaderBindings (..)
   , noBindings
   , GraphicsPipeline
+  , releaseGraphicsPipeline
   , PipelineSpec (..)
   , createGraphicsPipeline
   , bindPipeline
   , Buffer
+  , releaseBuffer
   , BufferUsage (..)
   , createBuffer
   , bindVertexBuffer
@@ -77,6 +81,7 @@ module SDL3.Middle.Gpu
   , createStorageBuffer
   , readStorageBuffer
   , ComputePipeline
+  , releaseComputePipeline
   , ComputeBindings (..)
   , ComputePass
   , createComputePipeline
@@ -103,12 +108,14 @@ module SDL3.Middle.Gpu
   , lookAt4
   , mulMat4
   , GpuTexture
+  , releaseGpuTexture
   , gpuTextureHandle
   , createRenderTexture
   , readTexture
   , saveTextureBmp
   , saveTexturePpm
   , Sampler
+  , releaseSampler
   , Filter (..)
   , AddressMode (..)
   , createSampler
@@ -123,8 +130,11 @@ module SDL3.Middle.Gpu
   , commandBufferHandle
   ) where
 
-import Control.Exception (SomeException, bracket, catch)
+import Control.Concurrent (rtsSupportsBoundThreads, runInBoundThread)
+import Control.Exception (SomeException, bracket, bracketOnError, catch, mask, onException)
+import Control.Monad (unless)
 import Data.Bits ((.|.), shiftL)
+import Data.Void (Void)
 import Data.Word (Word32)
 import Foreign.Marshal.Alloc (alloca)
 import Foreign.Marshal.Array (allocaArray)
@@ -141,9 +151,9 @@ import Data.Text qualified as Data.Text
 import Foreign.C.Types (CChar)
 import Foreign.Ptr (Ptr, castPtr, nullPtr, plusPtr)
 
-import SDL3.Middle.Color (rgba32)
+import SDL3.Middle.Color (PixelFormat (..), rgba32)
 import SDL3.Middle.Geometry (Size (..))
-import SDL3.Middle.Internal (check, checkPtr, constPtr, peekTextConst, withText)
+import SDL3.Middle.Internal (check, checkPtr, constPtr, failWith, peekTextConst, withText)
 import SDL3.Middle.Surface (saveBmp, surfacePixels, withSurface)
 import SDL3.Middle.Window (Window, windowHandle)
 import SDL3.Sys.Gpu qualified as SDL
@@ -376,6 +386,10 @@ tryAny action = catch (Right <$> action) (pure . Left)
 -- | A compiled shader module.
 newtype Shader = Shader (Ptr SDL.SDL_GPUShader)
 
+-- | Release this resource once, using its creating device. Do not use it afterwards.
+releaseShader :: Device -> Shader -> IO ()
+releaseShader (Device device) (Shader ptr) = SDL.releaseGPUShaderSafe device ptr
+
 -- | Which stage a shader runs in.
 -- | Which stage a shader runs in.
 --
@@ -442,6 +456,11 @@ createShader (Device device) stage code bindings =
 
 -- | A compiled graphics pipeline: the fixed-function state a draw uses.
 newtype GraphicsPipeline = GraphicsPipeline (Ptr SDL.SDL_GPUGraphicsPipeline)
+
+-- | Release this resource once, using its creating device. Do not use it afterwards.
+releaseGraphicsPipeline :: Device -> GraphicsPipeline -> IO ()
+releaseGraphicsPipeline (Device device) (GraphicsPipeline ptr) = SDL.releaseGPUGraphicsPipelineSafe device ptr
+
 -- | The texture formats these examples need, named rather than numeric.
 data TextureFormat
   = RGBA8
@@ -597,7 +616,11 @@ noStencil =
     }
 
 -- | A buffer living in GPU memory.
-newtype Buffer = Buffer (Ptr SDL.SDL_GPUBuffer)
+data Buffer = Buffer !(Ptr SDL.SDL_GPUBuffer) !Int  -- allocated bytes
+
+-- | Release this resource once, using its creating device. Do not use it afterwards.
+releaseBuffer :: Device -> Buffer -> IO ()
+releaseBuffer (Device device) (Buffer ptr _) = SDL.releaseGPUBufferSafe device ptr
 
 -- | How a buffer will be used.
 data BufferUsage
@@ -612,50 +635,10 @@ usageValue usage = case usage of
   VertexBuffer -> SDL.SDL_GPU_BUFFERUSAGE_VERTEX
   IndexBuffer -> SDL.SDL_GPU_BUFFERUSAGE_INDEX
 
--- | Allocate a GPU buffer and fill it from CPU memory.
---
--- The upload maps a transfer buffer, copies the bytes into it, unmaps it, and
--- runs a copy pass. This is a one-shot upload; a program that streams vertices
--- every frame would keep the transfer buffer around instead.
+-- | Allocate and initialize a GPU buffer. Its size must be positive, fit in
+-- SDL's 32-bit size field, and match the byte length of the supplied data.
 createBuffer :: Device -> BufferUsage -> Int -> ByteString -> IO Buffer
-createBuffer (Device device) usage size contents =
-  alloca \bufferInfoPtr ->
-      alloca \transferInfoPtr -> do
-        poke bufferInfoPtr
-          SDL.SDL_GPUBufferCreateInfo
-            { SDL.usage = usageValue usage
-            , SDL.size = fromIntegral size
-            , SDL.props = 0
-            }
-        buffer <- SDL.createGPUBufferSafe device (constPtr bufferInfoPtr) >>= checkPtr "SDL_CreateGPUBuffer"
-        poke transferInfoPtr
-          SDL.SDL_GPUTransferBufferCreateInfo
-            { SDL.usage = SDL.SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD
-            , SDL.size = fromIntegral size
-            , SDL.props = 0
-            }
-        transfer <- SDL.createGPUTransferBufferSafe device (constPtr transferInfoPtr) >>= checkPtr "SDL_CreateGPUTransferBuffer"
-        -- Map, copy, unmap: the only way to get bytes into a transfer buffer.
-        mapped <- SDL.mapGPUTransferBufferSafe device transfer False
-        _ <- checkPtr "SDL_MapGPUTransferBuffer" mapped
-        ByteString.useAsCStringLen contents \(src, len) ->
-          copyBytes (castPtr mapped) (castPtr src) len
-        SDL.unmapGPUTransferBufferSafe device transfer
-        -- A copy pass moves the bytes from the transfer buffer to the GPU one.
-        command <- acquireCommandBuffer (Device device)
-        copyPass <- SDL.beginGPUCopyPassSafe (commandBufferHandle command)
-        alloca \locationPtr ->
-          alloca \regionPtr -> do
-            poke locationPtr (SDL.SDL_GPUTransferBufferLocation transfer 0)
-            poke regionPtr (SDL.SDL_GPUBufferRegion buffer 0 (fromIntegral size))
-            SDL.uploadToGPUBufferSafe copyPass (constPtr locationPtr) (constPtr regionPtr) False
-        SDL.endGPUCopyPassSafe copyPass
-        submitCommandBuffer command
-        -- The transfer buffer must outlive the copy, so wait for the GPU
-        -- before releasing it: freeing it first lets the driver read garbage.
-        SDL.waitForGPUIdleSafe device >>= check "SDL_WaitForGPUIdle"
-        SDL.releaseGPUTransferBufferSafe device transfer
-        pure (Buffer buffer)
+createBuffer device usage = createBufferWithUsage device (usageValue usage)
 
 -- | Draw triangles from a bound vertex buffer.
 --
@@ -679,21 +662,31 @@ drawPrimitivesInstanced (RenderPass pass) vertexCount instanceCount firstVertex 
 
 -- | Bind a vertex buffer for the following draws.
 bindVertexBuffer :: RenderPass -> Buffer -> IO ()
-bindVertexBuffer (RenderPass pass) (Buffer buffer) =
+bindVertexBuffer (RenderPass pass) (Buffer buffer _) =
   alloca \bindingPtr -> do
     poke bindingPtr (SDL.SDL_GPUBufferBinding buffer 0)
     SDL.bindGPUVertexBuffersSafe pass 0 (constPtr bindingPtr) 1
 
 -- | A texture on the GPU, usable as a render target and readable back.
-newtype GpuTexture = GpuTexture (Ptr SDL.SDL_GPUTexture)
+data GpuTexture = GpuTexture
+  { handle :: !(Ptr SDL.SDL_GPUTexture)
+  , width :: !Int
+  , height :: !Int
+  , pixelFormat :: !TextureFormat
+  }
+
+-- | Release this resource once, using its creating device. Do not use it afterwards.
+releaseGpuTexture :: Device -> GpuTexture -> IO ()
+releaseGpuTexture (Device device) texture = SDL.releaseGPUTextureSafe device texture.handle
 
 -- | The raw texture pointer, for a render pass target.
 gpuTextureHandle :: GpuTexture -> Ptr SDL.SDL_GPUTexture
-gpuTextureHandle (GpuTexture ptr) = ptr
+gpuTextureHandle texture = texture.handle
 
 -- | Create a texture that can be rendered into and downloaded from.
 createRenderTexture :: Device -> Int -> Int -> TextureFormat -> IO GpuTexture
-createRenderTexture (Device device) w h format =
+createRenderTexture (Device device) w h format = do
+  checkTextureDimensions "createRenderTexture" w h
   alloca \infoPtr -> do
     poke infoPtr
       SDL.SDL_GPUTextureCreateInfo
@@ -709,59 +702,18 @@ createRenderTexture (Device device) w h format =
         , SDL.sample_count = SDL.SDL_GPU_SAMPLECOUNT_1
         , SDL.props = 0
         }
-    GpuTexture <$> (SDL.createGPUTextureSafe device (constPtr infoPtr) >>= checkPtr "SDL_CreateGPUTexture")
+    ptr <- SDL.createGPUTextureSafe device (constPtr infoPtr) >>= checkPtr "SDL_CreateGPUTexture"
+    pure (GpuTexture ptr w h format)
 
--- | Read a texture back into CPU memory as raw @RGBA8@ bytes.
---
--- This synchronises with the GPU, so it is for screenshots rather than a frame
--- loop. The copy goes through a download transfer buffer: texture, then a
--- copy pass, then a mapped read.
+-- | Read a rectangle starting at the top-left corner, tightly packed in
+-- the texture's pixel format. Width and height must be positive and fit
+-- inside the texture. This synchronises with the GPU.
 readTexture :: Device -> GpuTexture -> Int -> Int -> IO ByteString
-readTexture (Device device) (GpuTexture texture) w h =
-  alloca \transferInfoPtr ->
-  alloca \regionPtr ->
-  alloca \locationPtr -> do
-    let size = w * h * 4
-    poke transferInfoPtr
-      SDL.SDL_GPUTransferBufferCreateInfo
-        { SDL.usage = SDL.SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD
-        , SDL.size = fromIntegral size
-        , SDL.props = 0
-        }
-    transfer <- SDL.createGPUTransferBufferSafe device (constPtr transferInfoPtr) >>= checkPtr "SDL_CreateGPUTransferBuffer"
-    command <- acquireCommandBuffer (Device device)
-    copyPass <- SDL.beginGPUCopyPassSafe (commandBufferHandle command)
-    poke regionPtr
-      SDL.SDL_GPUTextureRegion
-        { SDL.texture = texture
-        , SDL.mip_level = 0
-        , SDL.layer = 0
-        , SDL.x = 0
-        , SDL.y = 0
-        , SDL.z = 0
-        , SDL.w = fromIntegral w
-        , SDL.h = fromIntegral h
-        , SDL.d = 1
-        }
-    poke locationPtr
-      SDL.SDL_GPUTextureTransferInfo
-        { SDL.transfer_buffer = transfer
-        , SDL.offset = 0
-        , SDL.pixels_per_row = fromIntegral w
-        , SDL.rows_per_layer = fromIntegral h
-        }
-    SDL.downloadFromGPUTextureSafe copyPass (constPtr regionPtr) (constPtr locationPtr)
-    SDL.endGPUCopyPassSafe copyPass
-    submitCommandBuffer command
-    -- The copy has to be submitted before the GPU can be waited on; waiting
-    -- first would return immediately and map an empty buffer.
-    SDL.waitForGPUIdleSafe device >>= check "SDL_WaitForGPUIdle"
-    mapped <- SDL.mapGPUTransferBufferSafe device transfer False
-    _ <- checkPtr "SDL_MapGPUTransferBuffer" mapped
-    bytes <- ByteString.packCStringLen (castPtr mapped, size)
-    SDL.unmapGPUTransferBufferSafe device transfer
-    SDL.releaseGPUTransferBufferSafe device transfer
-    pure bytes
+readTexture dev texture w h = do
+  size <- textureRegionSize "readTexture" texture w h
+  downloadBytes dev size \transfer pass ->
+    withTextureRegion texture w h transfer \region location ->
+      SDL.downloadFromGPUTextureSafe pass (constPtr region) (constPtr location)
 
 -- | Save a texture as a BMP file, for inspection.
 --
@@ -770,7 +722,10 @@ readTexture (Device device) (GpuTexture texture) w h =
 saveTextureBmp :: Device -> GpuTexture -> Int -> Int -> FilePath -> IO ()
 saveTextureBmp device texture w h path = do
   pixels <- readTexture device texture w h
-  withSurface (Size (fromIntegral w) (fromIntegral h)) rgba32 \surface -> do
+  let format = case texture.pixelFormat of
+        RGBA8 -> rgba32
+        BGRA8 -> PixelFormat SDL.Pixels.SDL_PIXELFORMAT_BGRA32
+  withSurface (Size (fromIntegral w) (fromIntegral h)) format \surface -> do
     (dest, pitch) <- surfacePixels surface
     ByteString.useAsCStringLen pixels \(src, _) -> do
       -- Row by row: a surface's pitch can exceed the row width.
@@ -790,19 +745,23 @@ saveTextureBmp device texture w h path = do
 saveTexturePpm :: Device -> GpuTexture -> Int -> Int -> FilePath -> IO ()
 saveTexturePpm device texture w h path = do
   pixels <- readTexture device texture w h
-  -- The readback is RGBA8; drop alpha and keep RGB order.
-  let rgb =
+  let channels = case texture.pixelFormat of
+        RGBA8 -> [0, 1, 2]
+        BGRA8 -> [2, 1, 0]
+      rgb =
         ByteString.pack
-          [ byte
-          | i <- [0 .. w * h - 1]
-          , let base = i * 4
-          , byte <- [ByteString.index pixels base, ByteString.index pixels (base + 1), ByteString.index pixels (base + 2)]
+          [ ByteString.index pixels (4 * i + channel)
+          | i <- [0 .. w * h - 1], channel <- channels
           ]
       header = ByteString.pack (map (fromIntegral . fromEnum) ("P6\n" <> show w <> " " <> show h <> "\n255\n"))
   ByteString.writeFile path (header <> rgb)
 
 -- | A sampler: how a texture is read during drawing.
 newtype Sampler = Sampler (Ptr SDL.SDL_GPUSampler)
+
+-- | Release this resource once, using its creating device. Do not use it afterwards.
+releaseSampler :: Device -> Sampler -> IO ()
+releaseSampler (Device device) (Sampler ptr) = SDL.releaseGPUSamplerSafe device ptr
 
 -- | How to filter a texture when it is minified or magnified.
 data Filter
@@ -860,9 +819,9 @@ createSampler (Device device) filter_ address =
 
 -- | Bind a texture and sampler pair for the fragment shader's @binding@ slots.
 bindFragmentTexture :: RenderPass -> Int -> GpuTexture -> Sampler -> IO ()
-bindFragmentTexture (RenderPass pass) slot (GpuTexture texture) (Sampler sampler) =
+bindFragmentTexture (RenderPass pass) slot texture (Sampler sampler) =
   alloca \bindingPtr -> do
-    poke bindingPtr (SDL.SDL_GPUTextureSamplerBinding texture sampler)
+    poke bindingPtr (SDL.SDL_GPUTextureSamplerBinding texture.handle sampler)
     SDL.bindGPUFragmentSamplersSafe pass (fromIntegral slot) (constPtr bindingPtr) 1
 
 -- | Upload CPU pixels into a texture.
@@ -870,49 +829,34 @@ bindFragmentTexture (RenderPass pass) slot (GpuTexture texture) (Sampler sampler
 -- The texture must have been created with 'SAMPLER' usage; this is the
 -- counterpart of 'readTexture' and the way a generated image reaches the GPU.
 writeTexture :: Device -> GpuTexture -> Int -> Int -> ByteString -> IO ()
-writeTexture (Device device) (GpuTexture texture) w h pixels =
-  ByteString.useAsCStringLen pixels \(src, len) ->
-  alloca \transferInfoPtr ->
-  alloca \locationPtr ->
-  alloca \regionPtr -> do
-    let size = w * h * 4
-    poke transferInfoPtr
-      SDL.SDL_GPUTransferBufferCreateInfo
-        { SDL.usage = SDL.SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD
-        , SDL.size = fromIntegral size
-        , SDL.props = 0
-        }
-    transfer <- SDL.createGPUTransferBufferSafe device (constPtr transferInfoPtr) >>= checkPtr "SDL_CreateGPUTransferBuffer"
-    mapped <- SDL.mapGPUTransferBufferSafe device transfer False
-    _ <- checkPtr "SDL_MapGPUTransferBuffer" mapped
-    copyBytes (castPtr mapped) (castPtr src) (min len size)
-    SDL.unmapGPUTransferBufferSafe device transfer
-    command <- acquireCommandBuffer (Device device)
-    copyPass <- SDL.beginGPUCopyPassSafe (commandBufferHandle command)
-    poke locationPtr
-      SDL.SDL_GPUTextureTransferInfo
-        { SDL.transfer_buffer = transfer
-        , SDL.offset = 0
-        , SDL.pixels_per_row = fromIntegral w
-        , SDL.rows_per_layer = fromIntegral h
-        }
-    poke regionPtr
-      SDL.SDL_GPUTextureRegion
-        { SDL.texture = texture
-        , SDL.mip_level = 0
-        , SDL.layer = 0
-        , SDL.x = 0
-        , SDL.y = 0
-        , SDL.z = 0
-        , SDL.w = fromIntegral w
-        , SDL.h = fromIntegral h
-        , SDL.d = 1
-        }
-    SDL.uploadToGPUTextureSafe copyPass (constPtr locationPtr) (constPtr regionPtr) False
-    SDL.endGPUCopyPassSafe copyPass
-    submitCommandBuffer command
-    SDL.waitForGPUIdleSafe device >>= check "SDL_WaitForGPUIdle"
-    SDL.releaseGPUTransferBufferSafe device transfer
+writeTexture device texture w h pixels = do
+  size <- textureRegionSize "writeTexture" texture w h
+  checkPayload "writeTexture" size pixels
+  uploadBytes device size pixels \transfer pass ->
+    withTextureRegion texture w h transfer \region location ->
+      SDL.uploadToGPUTextureSafe pass (constPtr location) (constPtr region) False
+
+checkTextureDimensions :: String -> Int -> Int -> IO ()
+checkTextureDimensions label w h =
+  unless (all (\n -> n > 0 && toInteger n <= toInteger (maxBound :: Word32)) [w, h]) $
+    failWith (label <> ": texture dimensions outside SDL's supported range")
+
+textureRegionSize :: String -> GpuTexture -> Int -> Int -> IO Int
+textureRegionSize label texture w h = do
+  unless (w > 0 && h > 0 && w <= texture.width && h <= texture.height) $
+    failWith (label <> ": region outside texture bounds")
+  checkedByteCount label (toInteger w * toInteger h * 4)
+
+withTextureRegion :: GpuTexture -> Int -> Int -> Ptr SDL.SDL_GPUTransferBuffer
+                  -> (Ptr SDL.SDL_GPUTextureRegion -> Ptr SDL.SDL_GPUTextureTransferInfo -> IO a) -> IO a
+withTextureRegion texture w h transfer action = alloca \region -> alloca \location -> do
+  poke location (SDL.SDL_GPUTextureTransferInfo transfer 0 (fromIntegral w) (fromIntegral h))
+  poke region SDL.SDL_GPUTextureRegion
+    { SDL.texture = gpuTextureHandle texture, SDL.mip_level = 0, SDL.layer = 0
+    , SDL.x = 0, SDL.y = 0, SDL.z = 0
+    , SDL.w = fromIntegral w, SDL.h = fromIntegral h, SDL.d = 1
+    }
+  action region location
 
 -- | Block until the GPU has finished everything submitted so far.
 --
@@ -929,6 +873,10 @@ waitForGPUIdle (Device device) =
 -- carries the dispatch dimensions instead of a stage. That is why this is a
 -- different type rather than another 'ShaderStage'.
 newtype ComputePipeline = ComputePipeline (Ptr SDL.SDL_GPUComputePipeline)
+
+-- | Release this resource once, using its creating device. Do not use it afterwards.
+releaseComputePipeline :: Device -> ComputePipeline -> IO ()
+releaseComputePipeline (Device device) (ComputePipeline ptr) = SDL.releaseGPUComputePipelineSafe device ptr
 
 -- | Number of bindings in each SPIR-V descriptor set for a buffer-only
 -- compute pipeline: read-only storage (set 0), read-write storage (set 1),
@@ -980,7 +928,7 @@ createComputePipelineWith (Device device) code workgroup bindings =
 
 -- | Begin a compute pass with one read-write storage buffer.
 beginComputePass :: CommandBuffer -> Buffer -> IO ComputePass
-beginComputePass (CommandBuffer cmd) (Buffer buffer) =
+beginComputePass (CommandBuffer cmd) (Buffer buffer _) =
   alloca \bindingPtr -> do
     poke bindingPtr
       SDL.SDL_GPUStorageBufferReadWriteBinding
@@ -1010,84 +958,96 @@ endComputePass (ComputePass pass) = SDL.endGPUComputePassSafe pass
 -- | Create a buffer usable as a compute storage buffer.
 createStorageBuffer :: Device -> Int -> ByteString -> IO Buffer
 createStorageBuffer device size contents =
-  createBufferWithUsage device (usageValue' ) size contents
+  createBufferWithUsage device flags size contents
  where
-  usageValue' = SDL.SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ .|. SDL.SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_WRITE
+  flags = SDL.SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ .|. SDL.SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_WRITE
 
--- | 'createBuffer' for a caller that needs to name the exact usage flags.
+-- Both SDL (Uint32) and ByteString (Int) must represent the entire transfer.
+checkedByteCount :: String -> Integer -> IO Int
+checkedByteCount label n
+  | n <= 0 || n > min (toInteger (maxBound :: Int)) (toInteger (maxBound :: Word32)) =
+      failWith (label <> ": byte size outside the supported range")
+  | otherwise = pure (fromInteger n)
+
+checkPayload :: String -> Int -> ByteString -> IO ()
+checkPayload label size bytes = unless (size == ByteString.length bytes) $
+  failWith (label <> ": payload length does not match byte size")
+
 createBufferWithUsage :: Device -> SDL.SDL_GPUBufferUsageFlags -> Int -> ByteString -> IO Buffer
-createBufferWithUsage (Device device) flags size contents =
-  unsafeUseAsCStringLen contents \(dataPtr, len) ->
-    alloca \bufferInfoPtr ->
-    alloca \transferInfoPtr -> do
-      poke bufferInfoPtr
-        SDL.SDL_GPUBufferCreateInfo
-          { SDL.usage = flags
-          , SDL.size = fromIntegral size
-          , SDL.props = 0
-          }
-      buffer <- SDL.createGPUBufferSafe device (constPtr bufferInfoPtr) >>= checkPtr "SDL_CreateGPUBuffer"
-      poke transferInfoPtr
-        SDL.SDL_GPUTransferBufferCreateInfo
-          { SDL.usage = SDL.SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD
-          , SDL.size = fromIntegral size
-          , SDL.props = 0
-          }
-      transfer <- SDL.createGPUTransferBufferSafe device (constPtr transferInfoPtr) >>= checkPtr "SDL_CreateGPUTransferBuffer"
-      mapped <- SDL.mapGPUTransferBufferSafe device transfer False
-      _ <- checkPtr "SDL_MapGPUTransferBuffer" mapped
-      copyBytes (castPtr mapped) (castPtr dataPtr) (min len size)
-      SDL.unmapGPUTransferBufferSafe device transfer
-      command <- acquireCommandBuffer (Device device)
-      copyPass <- SDL.beginGPUCopyPassSafe (commandBufferHandle command)
-      alloca \locationPtr ->
-        alloca \regionPtr -> do
-          poke locationPtr (SDL.SDL_GPUTransferBufferLocation transfer 0)
-          poke regionPtr (SDL.SDL_GPUBufferRegion buffer 0 (fromIntegral size))
-          SDL.uploadToGPUBufferSafe copyPass (constPtr locationPtr) (constPtr regionPtr) False
-      SDL.endGPUCopyPassSafe copyPass
-      submitCommandBuffer command
-      SDL.waitForGPUIdleSafe device >>= check "SDL_WaitForGPUIdle"
-      SDL.releaseGPUTransferBufferSafe device transfer
-      pure (Buffer buffer)
+createBufferWithUsage dev@(Device device) flags size contents = do
+  n <- checkedByteCount "createBuffer" (toInteger size)
+  checkPayload "createBuffer" n contents
+  alloca \info -> do
+    poke info (SDL.SDL_GPUBufferCreateInfo flags (fromIntegral n) 0)
+    bracketOnError
+      (SDL.createGPUBufferSafe device (constPtr info) >>= checkPtr "SDL_CreateGPUBuffer")
+      (SDL.releaseGPUBufferSafe device) \buffer -> do
+        uploadBytes dev n contents \transfer pass ->
+          alloca \src -> alloca \dst -> do
+            poke src (SDL.SDL_GPUTransferBufferLocation transfer 0)
+            poke dst (SDL.SDL_GPUBufferRegion buffer 0 (fromIntegral n))
+            SDL.uploadToGPUBufferSafe pass (constPtr src) (constPtr dst) False
+        pure (Buffer buffer size)
 
--- | Read floats out of a storage buffer.
---
--- Copies the buffer into a download transfer buffer, waits, and decodes the
--- values as little-endian IEEE-754 floats.
+type Transfer = Ptr SDL.SDL_GPUTransferBuffer
+type RecordCopy = Transfer -> Ptr SDL.SDL_GPUCopyPass -> IO ()
+
+withTransfer :: Device -> SDL.SDL_GPUTransferBufferUsage -> Int -> (Transfer -> IO a) -> IO a
+withTransfer (Device device) usage size action = alloca \info -> do
+  poke info (SDL.SDL_GPUTransferBufferCreateInfo usage (fromIntegral size) 0)
+  bracket
+    (SDL.createGPUTransferBufferSafe device (constPtr info) >>= checkPtr "SDL_CreateGPUTransferBuffer")
+    (SDL.releaseGPUTransferBufferSafe device) action
+
+withMappedTransfer :: Device -> Transfer -> (Ptr Void -> IO a) -> IO a
+withMappedTransfer (Device device) transfer = bracket
+  (SDL.mapGPUTransferBufferSafe device transfer False >>= checkPtr "SDL_MapGPUTransferBuffer")
+  (const (SDL.unmapGPUTransferBufferSafe device transfer))
+
+-- A command buffer must be recorded and submitted on its acquiring OS thread.
+submitCopy :: Device -> (Ptr SDL.SDL_GPUCopyPass -> IO ()) -> IO ()
+submitCopy dev record = onOneThread $ mask \restore -> do
+  command <- acquireCommandBuffer dev
+  restore (bracket
+    (SDL.beginGPUCopyPassSafe (commandBufferHandle command) >>= checkPtr "SDL_BeginGPUCopyPass")
+    SDL.endGPUCopyPassSafe record) `onException` cancelCommandBuffer command
+  submitCommandBuffer command
+ where
+  -- The non-threaded RTS already uses one OS thread.
+  onOneThread = if rtsSupportsBoundThreads then runInBoundThread else id
+
+uploadBytes :: Device -> Int -> ByteString -> RecordCopy -> IO ()
+uploadBytes dev size bytes record = withTransfer dev SDL.SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD size \transfer -> do
+  withMappedTransfer dev transfer \mapped ->
+    unsafeUseAsCStringLen bytes \(src, len) -> copyBytes (castPtr mapped) (castPtr src) len
+  submitCopy dev (record transfer)
+  waitForGPUIdle dev
+
+downloadBytes :: Device -> Int -> RecordCopy -> IO ByteString
+downloadBytes dev size record = withTransfer dev SDL.SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD size \transfer -> do
+  submitCopy dev (record transfer)
+  waitForGPUIdle dev
+  withMappedTransfer dev transfer \mapped -> ByteString.packCStringLen (castPtr mapped, size)
+
+-- | Read the first @count@ little-endian IEEE-754 floats from a buffer.
+-- Zero returns an empty list without submitting GPU work.
 readStorageBuffer :: Device -> Buffer -> Int -> IO [Float]
-readStorageBuffer (Device device) (Buffer buffer) count =
-  alloca \transferInfoPtr ->
-  alloca \locationPtr ->
-  alloca \regionPtr -> do
-    let size = count * 4
-    poke transferInfoPtr
-      SDL.SDL_GPUTransferBufferCreateInfo
-        { SDL.usage = SDL.SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD
-        , SDL.size = fromIntegral size
-        , SDL.props = 0
-        }
-    transfer <- SDL.createGPUTransferBufferSafe device (constPtr transferInfoPtr) >>= checkPtr "SDL_CreateGPUTransferBuffer"
-    command <- acquireCommandBuffer (Device device)
-    copyPass <- SDL.beginGPUCopyPassSafe (commandBufferHandle command)
-    poke locationPtr (SDL.SDL_GPUTransferBufferLocation transfer 0)
-    poke regionPtr (SDL.SDL_GPUBufferRegion buffer 0 (fromIntegral size))
-    SDL.downloadFromGPUBufferSafe copyPass (constPtr regionPtr) (constPtr locationPtr)
-    SDL.endGPUCopyPassSafe copyPass
-    submitCommandBuffer command
-    SDL.waitForGPUIdleSafe device >>= check "SDL_WaitForGPUIdle"
-    mapped <- SDL.mapGPUTransferBufferSafe device transfer False
-    _ <- checkPtr "SDL_MapGPUTransferBuffer" mapped
-    bytes <- ByteString.packCStringLen (castPtr mapped, size)
-    SDL.unmapGPUTransferBufferSafe device transfer
-    SDL.releaseGPUTransferBufferSafe device transfer
-    pure (decodeFloats bytes)
+readStorageBuffer dev (Buffer buffer capacity) count
+  | count < 0 || count > capacity `div` 4 = failWith "readStorageBuffer: count outside buffer bounds"
+  | count == 0 = pure []
+  | otherwise = do
+      let size = count * 4  -- bounded by the validated allocation size
+      fmap decodeFloats $ downloadBytes dev size \transfer pass ->
+        alloca \location -> alloca \region -> do
+          poke location (SDL.SDL_GPUTransferBufferLocation transfer 0)
+          poke region (SDL.SDL_GPUBufferRegion buffer 0 (fromIntegral size))
+          SDL.downloadFromGPUBufferSafe pass (constPtr region) (constPtr location)
  where
   -- Decode little-endian IEEE-754 floats, which is what the shader wrote.
   decodeFloats bytes = go 0
    where
     go i
-      | i + 4 > ByteString.length bytes = []
+      | i >= ByteString.length bytes = []
       | otherwise =
           let w0 = fromIntegral (ByteString.index bytes i) :: Word32
               w1 = fromIntegral (ByteString.index bytes (i + 1)) :: Word32
@@ -1103,7 +1063,7 @@ readStorageBuffer (Device device) (Buffer buffer) count =
 bindComputeStorageBuffers :: ComputePass -> Int -> [Buffer] -> IO ()
 bindComputeStorageBuffers (ComputePass pass) firstSlot buffers =
   allocaArray (max 1 (length buffers)) \arrayPtr -> do
-    mapM_ (\(i, Buffer ptr) -> pokeElemOff arrayPtr i ptr) (zip [0 :: Int ..] buffers)
+    mapM_ (\(i, Buffer ptr _) -> pokeElemOff arrayPtr i ptr) (zip [0 :: Int ..] buffers)
     SDL.bindGPUComputeStorageBuffersSafe
       pass
       (fromIntegral firstSlot)
@@ -1194,7 +1154,7 @@ perspective4 fovyRadians aspect near far =
 bindVertexStorageBuffers :: RenderPass -> Int -> [Buffer] -> IO ()
 bindVertexStorageBuffers (RenderPass pass) firstSlot buffers =
   allocaArray (max 1 (length buffers)) \arrayPtr -> do
-    mapM_ (\(i, Buffer ptr) -> pokeElemOff arrayPtr i ptr) (zip [0 :: Int ..] buffers)
+    mapM_ (\(i, Buffer ptr _) -> pokeElemOff arrayPtr i ptr) (zip [0 :: Int ..] buffers)
     SDL.bindGPUVertexStorageBuffersSafe
       pass
       (fromIntegral firstSlot)
@@ -1229,13 +1189,13 @@ createBufferWith (Device device) (BufferFlags flags) size contents =
 -- | A view matrix looking from @eye@ at @target@, with @up@ as the up hint.
 --
 -- Column-major, to match 'Mat4'. Building a camera means composing this with a
--- projection: @lookAt eye target up `mulMat4` perspective4 ...@.
+-- projection: @perspective4 ... `mulMat4` lookAt4 eye target up@.
 lookAt4 :: (Double, Double, Double) -> (Double, Double, Double) -> (Double, Double, Double) -> Mat4
 lookAt4 eye@(ex, ey, ez) (tx, ty, tz) (ux, uy, uz) =
   Mat4
-    [ sx, sy, sz, 0
-    , ux', uy', uz', 0
-    , -fx, -fy, -fz, 0
+    [ sx, ux', -fx, 0
+    , sy, uy', -fy, 0
+    , sz, uz', -fz, 0
     , -dot s eye, -dot u' eye, dot f eye, 1
     ]
  where
@@ -1274,6 +1234,10 @@ graphicsStorageReadFlags = BufferFlags SDL.SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_
 -- | A depth texture, drawn against for correct occlusion.
 newtype DepthTexture = DepthTexture (Ptr SDL.SDL_GPUTexture)
 
+-- | Release this resource once, using its creating device. Do not use it afterwards.
+releaseDepthTexture :: Device -> DepthTexture -> IO ()
+releaseDepthTexture (Device device) (DepthTexture ptr) = SDL.releaseGPUTextureSafe device ptr
+
 -- | The raw depth texture pointer.
 depthTextureHandle :: DepthTexture -> Ptr SDL.SDL_GPUTexture
 depthTextureHandle (DepthTexture ptr) = ptr
@@ -1284,7 +1248,8 @@ depthTextureHandle (DepthTexture ptr) = ptr
 -- stencil, which is the most precise option a graphics pipeline can target and
 -- the simplest to reason about.
 createDepthTexture :: Device -> Int -> Int -> IO DepthTexture
-createDepthTexture (Device device) w h =
+createDepthTexture (Device device) w h = do
+  checkTextureDimensions "createDepthTexture" w h
   alloca \infoPtr -> do
     poke infoPtr
       SDL.SDL_GPUTextureCreateInfo

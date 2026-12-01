@@ -4,7 +4,7 @@ module Main (main) where
 
 import Control.Concurrent (newEmptyMVar, putMVar, takeMVar)
 import Control.Exception (bracket, finally, try)
-import Control.Monad (replicateM_, zipWithM_)
+import Control.Monad (forM_, replicateM_, void, zipWithM_)
 import Data.ByteString qualified as Data.ByteString
 import Data.ByteString.Builder qualified as Builder
 import Data.ByteString.Lazy qualified as Lazy
@@ -16,6 +16,7 @@ import Paths_sdl3_middle (getDataFileName)
 import System.Directory qualified as System.Directory
 import System.Environment (lookupEnv, setEnv)
 import System.Exit (exitFailure)
+import System.IO (hClose, openBinaryTempFile)
 import System.Timeout (timeout)
 import Test.HUnit
 
@@ -26,8 +27,12 @@ import SDL3.Middle.Async qualified as Async
 import SDL3.Middle.Gpu qualified as Gpu
 import SDL3.Middle.Gpu.Shaders qualified as Shaders
 import SDL3.Demo.Snake qualified as Snake
+import Foreign.C.Types (CChar, CSize (..))
 import Foreign.Marshal.Array (withArray)
-import SDL3.Middle.Internal (failWith)
+import Foreign.Ptr (FunPtr, Ptr, castFunPtr, castPtr, freeHaskellFunPtr, nullFunPtr)
+import Foreign.Storable (poke)
+import SDL3.Sys.Clipboard qualified as RawClipboard
+import SDL3.Middle.Internal (check, constPtr, failWith, withText)
 
 main :: IO ()
 main = do
@@ -37,7 +42,7 @@ main = do
   defaultDriver "SDL_VIDEODRIVER" "offscreen"
   defaultDriver "SDL_AUDIODRIVER" "dummy"
   testGPU <- (== Just "1") <$> lookupEnv "SDL3_MIDDLE_TEST_GPU"
-  counts <- runTestTT (TestList (tests : [orbitShaderTest | testGPU]))
+  counts <- runTestTT (TestList (tests : [TestList [orbitShaderTest, gpuUploadTest, gpuReadbackTests] | testGPU]))
   if errors counts + failures counts == 0 then pure () else exitFailure
 
 defaultDriver :: String -> String -> IO ()
@@ -115,6 +120,11 @@ sessionTests =
         withSdl [Video] do
           up <- wasInit [Video]
           assertBool "video should be initialised" up
+    , "wasInit requires all requested subsystems" ~:
+        withSdl [Video] do
+          wasInit [Video, Events] >>= assertEqual "both running" True
+          wasInit [Video, Audio] >>= assertEqual "only video running" False
+          wasInit [] >>= assertEqual "no requirements" True
     , "withSdl tears the subsystem down" ~: do
         withSdl [Video] (pure ())
         up <- wasInit [Video]
@@ -388,12 +398,33 @@ powerTests =
           all (>= 0) info.secondsLeft
     ]
 
+-- Supply a binary MIME type through SDL's callback API. Keep both the
+-- callback and its bytes alive until clearClipboard has unregistered them.
+type ClipboardProvider = Ptr () -> Ptr CChar -> Ptr CSize -> IO (Ptr ())
+foreign import ccall "wrapper" wrapProvider :: ClipboardProvider -> IO (FunPtr ClipboardProvider)
+
+binaryClipboardRoundTrip :: Assertion
+binaryClipboardRoundTrip = withSdl [Video] do
+  let payload = Data.ByteString.pack [65, 0, 255, 66]
+      mime = "application/octet-stream"
+  Data.ByteString.useAsCStringLen payload \(bytes, byteCount) ->
+    bracket (wrapProvider (\ptr _ out -> poke out (fromIntegral byteCount) >> pure ptr)) freeHaskellFunPtr \provider ->
+      withText mime \name -> withArray [constPtr name] \names -> do
+        let install = RawClipboard.setClipboardDataSafe
+              (RawClipboard.SDL_ClipboardDataCallback (castFunPtr provider))
+              (RawClipboard.SDL_ClipboardCleanupCallback nullFunPtr)
+              (castPtr bytes) (constPtr names) 1 >>= check "SDL_SetClipboardData"
+        bracket install (const clearClipboard) \() -> do
+          clipboardMimeTypes >>= assertBool "binary type offered" . elem mime
+          readClipboard mime >>= assertEqual "all bytes preserved" (Just payload)
+
 -- | Clipboard state depends on the environment, so these check that the
 -- functions answer without throwing and that a write is readable back.
 clipboardTests :: Test
 clipboardTests =
   TestList
-    [ "writing text makes it readable" ~:
+    [ "binary clipboard round trip" ~: binaryClipboardRoundTrip
+    , "writing text makes it readable" ~:
         withSdl [Video] do
           copyText "sdl3-high test string"
           contents <- pasteText
@@ -707,19 +738,14 @@ gpuTests =
     [ "identity4 leaves a point alone" ~:
         projectWith (Gpu.identity4 `Gpu.mulMat4` Gpu.identity4) (0.5, -0.25, 0.75)
           ~?= (0.5, -0.25, 0.75)
-    , "lookAt4 puts the target straight ahead" ~:
-        -- A camera at (0, 0, 10) looking at the origin: the origin maps to
-        -- (0, 0) and sits in front of the camera, so w is positive.
-        let (x, y, _, w) = projectHomogeneous (Gpu.lookAt4 (0, 0, 10) (0, 0, 0) (0, 1, 0) :: Gpu.Mat4) (0, 0, 0)
-         in (abs x < 1e-9, abs y < 1e-9, w > 0) ~?= (True, True, True)
-    , "lookAt4 keeps w positive for points in front" ~:
-        let (_, _, _, w) = projectHomogeneous (Gpu.lookAt4 (0, 0, 10) (0, 0, 0) (0, 1, 0) :: Gpu.Mat4) (2, 3, 0)
-         in w > 0 ~?= True
-    , "lookAt4 keeps w positive looking down at the origin" ~:
-        -- The camera orientation the orbital example uses; the wrong
-        -- translation sign made every w negative and clipped the scene.
-        let (_, _, _, w) = projectHomogeneous (Gpu.lookAt4 (0, 1400, 0) (0, 0, 0) (0, 0, 1) :: Gpu.Mat4) (300, 0, 0)
-         in w > 0 ~?= True
+    , "lookAt4 maps a rotated camera's eye to the origin" ~:
+        let eye = (1, 0, 0)
+            view = Gpu.lookAt4 eye (0, 0, 0) (0, 1, 0)
+         in projectHomogeneous view eye ~?= (0, 0, 0, 1)
+    , "lookAt4 puts the target on the negative camera z axis" ~:
+        let view = Gpu.lookAt4 (3, 4, 0) (0, 0, 0) (0, 1, 0)
+            (x, y, z, w) = projectHomogeneous view (0, 0, 0)
+         in assertBool (show (x, y, z, w)) (abs x < 1e-9 && abs y < 1e-9 && abs (z + 5) < 1e-9 && w == 1)
     , "perspective4 maps the near plane to z = 0" ~:
         zOfNear (Gpu.perspective4 (pi / 3) 1.0 1.0 100.0) 1.0 ~?= 0.0
     , "perspective4 maps the far plane to z = 1" ~:
@@ -767,6 +793,68 @@ gpuTests =
   -- Unused helper kept out of the way of the view pattern.
   _unused = multiply
 
+assertRejected :: IO a -> Assertion
+assertRejected action = do
+  result <- try (void action) :: IO (Either SdlException ())
+  assertBool "invalid GPU transfer must raise SdlException" (isLeft result)
+
+gpuUploadTest :: Test
+gpuUploadTest = "GPU upload byte counts" ~: withSdl [Video] (Gpu.withDevice checkUploads)
+ where
+  checkUploads device = do
+    forM_ [Gpu.createBuffer device Gpu.VertexBuffer, Gpu.createStorageBuffer device,
+           Gpu.createBufferWith device Gpu.storageReadFlags] \create -> do
+      assertRejected (create 2 "abcd")
+      assertRejected (create 8 "abcd")
+      assertRejected (create 0 Data.ByteString.empty)
+      assertRejected (create (-1) Data.ByteString.empty)
+    bracket (Gpu.createRenderTexture device 1 1 Gpu.RGBA8) (Gpu.releaseGpuTexture device) \texture -> do
+      assertRejected (Gpu.writeTexture device texture 1 1 "abc")
+      assertRejected (Gpu.writeTexture device texture maxBound maxBound "abcd")
+      Gpu.writeTexture device texture 1 1 "abcd"
+      Gpu.readTexture device texture 1 1 >>= assertEqual "exact size" "abcd"
+
+gpuReadbackTests :: Test
+gpuReadbackTests = TestList
+  [ "storage reads are bounded by the byte allocation" ~: withGPU (\device -> do
+      let input = Lazy.toStrict (Builder.toLazyByteString (Builder.floatLE 1.25 <> Builder.floatLE (-2)))
+      bracket (Gpu.createStorageBuffer device 8 input) (Gpu.releaseBuffer device) \buffer -> do
+        let readCount = Gpu.readStorageBuffer device buffer
+        forM_ [-1, 3, maxBound] (assertRejected . readCount)
+        readCount 0 >>= assertEqual "empty" []
+        readCount 1 >>= assertEqual "prefix" [1.25]
+        readCount 2 >>= assertEqual "whole buffer" [1.25, -2])
+  , "texture rectangles respect each dimension and row stride" ~: withGPU (\device -> do
+      bracket (Gpu.createRenderTexture device 2 2 Gpu.RGBA8) (Gpu.releaseGpuTexture device) \texture -> do
+        let readRect = Gpu.readTexture device texture
+            writeRect = Gpu.writeTexture device texture
+        forM_ [(0, 1), (1, -1), (3, 1), (1, 3), (maxBound, maxBound)] $ \(w, h) ->
+          assertRejected (readRect w h)
+        -- The payload fits the transfer size but not the texture's width.
+        assertRejected (writeRect 4 1 "aaaabbbbccccdddd")
+        writeRect 2 2 "aaaabbbbccccdddd"
+        readRect 1 2 >>= assertEqual "top-left column" "aaaacccc"
+        writeRect 1 2 "11112222"
+        readRect 2 2 >>= assertEqual "untouched right column" "1111bbbb2222dddd")
+  , "BGRA8 screenshot encoders preserve red and blue" ~: withGPU (\device ->
+      bracket (Gpu.createRenderTexture device 1 1 Gpu.BGRA8) (Gpu.releaseGpuTexture device) \texture -> do
+        let bytes = Data.ByteString.pack [9, 41, 200, 255]
+        Gpu.writeTexture device texture 1 1 bytes
+        Gpu.readTexture device texture 1 1 >>= assertEqual "raw BGRA bytes" bytes
+        withTempPath \path -> do
+          Gpu.saveTexturePpm device texture 1 1 path
+          Data.ByteString.readFile path >>= assertEqual "RGB PPM" ("P6\n1 1\n255\n" <> Data.ByteString.pack [200,41,9])
+          Gpu.saveTextureBmp device texture 1 1 path
+          bracket (loadBmp path) destroySurface \bmp ->
+            readSurfacePixel bmp (0,0) >>= assertEqual "decoded BMP" (rgba 200 41 9 255))
+  ]
+ where
+  withGPU action = withSdl [Video] (Gpu.withDevice action)
+  withTempPath action = do
+    dir <- System.Directory.getTemporaryDirectory
+    bracket (openBinaryTempFile dir "sdl3-readback") (System.Directory.removeFile . fst) \(path, handle) ->
+      hClose handle >> action path
+
 -- | Opt-in: being able to render via SDL's offscreen driver does not mean
 -- the machine has a usable Vulkan device.
 orbitShaderTest :: Test
@@ -778,27 +866,28 @@ orbitShaderTest = "orbital compute updates positions and velocities" ~:
         unused = [400, 0, 0, 0, 0, 0, 30, 0]
         pack = Lazy.toStrict . Builder.toLazyByteString . foldMap Builder.floatLE
         input = pack (seed <> unused)
-    buffer <- Gpu.createStorageBuffer device (Data.ByteString.length input) input
-    pipeline <- Gpu.createComputePipelineWith device Shaders.orbitComputeSpirV 64 (Gpu.ComputeBindings 0 1 1)
-    let advance = do
-          command <- Gpu.acquireCommandBuffer device
-          -- A simulated half-second and one active asteroid.
-          Gpu.pushComputeUniforms command 0 (pack [2, 1, 0.25, 0])
-          pass <- Gpu.beginComputePass command buffer
-          Gpu.bindComputePipeline pass pipeline
-          Gpu.dispatchCompute pass 1
-          Gpu.endComputePass pass
-          Gpu.submitCommandBuffer command
-    advance
-    actual <- Gpu.readStorageBuffer device buffer 16
-    let expected = [299, 0, speed / 2, 0, -2, 0, speed, 0]
-    assertEqual "body length" 16 (length actual)
-    zipWithM_ (\a e -> assertBool (show a <> " should be near " <> show e) (abs (a - e) < 1e-4)) (take 8 actual) expected
-    assertEqual "shader leaves inactive asteroids alone" unused (drop 8 actual)
-    replicateM_ 108 advance
-    final <- Gpu.readStorageBuffer device buffer 3
-    assertBool ("body returns near its initial position: " <> show final) $
-      sqrt (sum (zipWith (\a b -> (a - b) * (a - b)) final [radius, 0, 0])) < 10
+    bracket (Gpu.createStorageBuffer device (Data.ByteString.length input) input) (Gpu.releaseBuffer device) \buffer ->
+      bracket (Gpu.createComputePipelineWith device Shaders.orbitComputeSpirV 64 (Gpu.ComputeBindings 0 1 1))
+        (Gpu.releaseComputePipeline device) \pipeline -> do
+          let advance = do
+                command <- Gpu.acquireCommandBuffer device
+                -- A simulated half-second and one active asteroid.
+                Gpu.pushComputeUniforms command 0 (pack [2, 1, 0.25, 0])
+                pass <- Gpu.beginComputePass command buffer
+                Gpu.bindComputePipeline pass pipeline
+                Gpu.dispatchCompute pass 1
+                Gpu.endComputePass pass
+                Gpu.submitCommandBuffer command
+          advance
+          actual <- Gpu.readStorageBuffer device buffer 16
+          let expected = [299, 0, speed / 2, 0, -2, 0, speed, 0]
+          assertEqual "body length" 16 (length actual)
+          zipWithM_ (\a e -> assertBool (show a <> " should be near " <> show e) (abs (a - e) < 1e-4)) (take 8 actual) expected
+          assertEqual "shader leaves inactive asteroids alone" unused (drop 8 actual)
+          replicateM_ 108 advance
+          final <- Gpu.readStorageBuffer device buffer 3
+          assertBool ("body returns near its initial position: " <> show final) $
+            sqrt (sum (zipWith (\a b -> (a - b) * (a - b)) final [radius, 0, 0])) < 10
 
 -- | The snake's rules, now that they are pure.
 --

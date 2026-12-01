@@ -26,7 +26,7 @@ module SDL3.Middle.Init
   ) where
 
 import Control.Exception (bracket, bracket_)
-import Data.Bits ((.|.))
+import Data.Bits ((.&.), (.|.))
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Version (Version (..))
@@ -90,9 +90,14 @@ withSubsystem subsystem act =
 quit :: IO ()
 quit = SDL.quitSafe
 
--- | Ask whether every given subsystem is already running.
+-- | Ask whether every given subsystem is already running. An empty list
+-- asks for nothing and therefore returns True.
 wasInit :: [Subsystem] -> IO Bool
-wasInit subsystems = (/= 0) <$> SDL.wasInitSafe (subsystemMask subsystems)
+wasInit [] = pure True
+wasInit subsystems = do
+  let requested = subsystemMask subsystems
+  active <- SDL.wasInitSafe requested
+  pure (active .&. requested == requested)
 
 -- | Application identity the OS shows (About box, audio mixer label, …).
 data AppMetadata = AppMetadata

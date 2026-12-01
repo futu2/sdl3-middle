@@ -57,7 +57,7 @@ import Foreign.Ptr (Ptr, castPtr, nullPtr)
 import Foreign.Storable (peek)
 import Prelude hiding (readFile, writeFile)
 
-import SDL3.Middle.Internal (check, checkPtr, constPtr, peekText, withText, withText2)
+import SDL3.Middle.Internal (check, checkPtr, constPtr, withSdlAllocation, peekText, withText, withText2)
 import SDL3.Sys.Filesystem qualified as SDL.Filesystem
 import SDL3.Sys.Storage qualified as SDL
 
@@ -89,11 +89,9 @@ withUserStorage organisation application =
 -- Useful when you want ordinary file IO rather than a 'Storage' handle.
 prefPath :: Text -> Text -> IO FilePath
 prefPath organisation application =
-  withText2 organisation application \cOrg cApp -> do
-    raw <- SDL.Filesystem.getPrefPathSafe (constPtr cOrg) (constPtr cApp)
-    if raw == nullPtr
-      then pure ""
-      else Text.unpack <$> peekText raw
+  withText2 organisation application \cOrg cApp ->
+    withSdlAllocation (SDL.Filesystem.getPrefPathSafe (constPtr cOrg) (constPtr cApp)) \raw ->
+      if raw == nullPtr then pure "" else Text.unpack <$> peekText raw
 
 -- | Open the user data directory.
 --

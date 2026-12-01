@@ -17,6 +17,7 @@ module SDL3.Middle.Internal
 
     -- * Pointers
   , checkPtr
+  , withSdlAllocation
 
     -- * Read-only pointers
   , PtrConst
@@ -40,7 +41,7 @@ module SDL3.Middle.Internal
   , fromCInt
   ) where
 
-import Control.Exception (Exception, throwIO)
+import Control.Exception (Exception, bracket, throwIO)
 import Data.ByteString qualified as ByteString
 import Data.Int (Int32)
 import Data.Text (Text)
@@ -50,9 +51,10 @@ import Data.Text.Encoding.Error qualified as Unicode
 import Foreign.C.ConstPtr (ConstPtr (..))
 import Foreign.C.String (CString)
 import Foreign.C.Types (CChar, CInt)
-import Foreign.Ptr (Ptr, nullPtr)
+import Foreign.Ptr (Ptr, castPtr, nullPtr)
 import Foreign.Storable (peek)
 
+import SDL3.Sys.Stdinc qualified as Stdinc
 import SDL3.Sys.Error qualified as SDL
 
 -- | An error reported by SDL, carrying the message SDL attached to it.
@@ -103,6 +105,11 @@ check_ context act = checkIO context act >> pure ()
 checkPtr :: String -> Ptr a -> IO (Ptr a)
 checkPtr context ptr =
   if ptr == nullPtr then throwSdl context else pure ptr
+
+-- | Bracket a caller-owned SDL allocation, including nullable results
+-- (SDL_free accepts NULL). Copy the data before leaving the callback.
+withSdlAllocation :: IO (Ptr a) -> (Ptr a -> IO b) -> IO b
+withSdlAllocation acquire = bracket acquire (Stdinc.free . castPtr)
 
 -- | SDL's read-only pointer, spelled at the public API boundary.
 --

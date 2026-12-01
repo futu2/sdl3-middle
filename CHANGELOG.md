@@ -6,13 +6,29 @@ adheres to the [Haskell Package Versioning Policy](https://pvp.haskell.org).
 
 ## Unreleased
 
+### Changed
+
+- `readClipboard mime` now returns `Maybe ByteString`, preserving binary MIME
+  data. Use `pasteText` for text or decode the bytes explicitly.
+
 ### Added
+
+- Individual release functions for GPU buffers, shaders, pipelines, samplers,
+  render textures and depth textures.
 
 - Run any example with `--frames N` to stop after a fixed number of frames.
 - BytePusher accepts dropped ROMs or a command-line path, and provides an
   optional local animation with `--builtin`.
 
 ### Fixed
+
+- Reject out-of-bounds GPU texture transfers and storage-buffer reads before
+  narrowing sizes or recording GPU commands. Readback staging resources are
+  now released on failure, and BGRA8 screenshots preserve channel order.
+- Reject mismatched or out-of-range GPU buffer and texture upload sizes.
+- Free caller-owned SDL clipboard results and preference paths after copying.
+- Correct the view basis of `lookAt4` for rotated cameras.
+- `wasInit` now checks every requested subsystem; `wasInit []` returns `True`.
 
 - BytePusher now runs on mutable RAM and displays the palette correctly.
 - Restore upstream PNG, WAV and planar PCM assets. Async workers load the
