@@ -41,9 +41,13 @@ module SDL3.Middle.Surface
 
     -- * Files
   , loadBmp
+  , loadSurface
+  , loadPng
+  , loadPngBytes
   , saveBmp
 
     -- * Conversion
+  , scaleSurface
   , convertSurface
 
     -- * Escape hatch
@@ -52,8 +56,10 @@ module SDL3.Middle.Surface
   , adoptSurface
   ) where
 
-import Control.Exception (bracket)
+import Control.Exception (bracket, mask_)
 import Control.Monad ((>=>))
+import Data.ByteString (ByteString)
+import Data.ByteString qualified as ByteString
 import Data.Int (Int32)
 import Data.Text qualified as Text
 import Foreign.Marshal.Alloc (alloca)
@@ -64,6 +70,7 @@ import SDL3.Middle.Color (Color (..), PixelFormat (..), mapColor)
 import SDL3.Middle.Geometry (Rect (..), Size (..), toSDLRect)
 import SDL3.Middle.Internal (check, checkPtr, constPtr, withText)
 import SDL3.Middle.Render (Renderer, withReadPixels)
+import SDL3.Sys.Iostream qualified as SDL.IO
 import SDL3.Sys.Surface qualified as SDL
 
 -- | The raw SDL surface type, for calls this module does not wrap.
@@ -173,14 +180,36 @@ readSurfacePixel surface (x, y) =
       <*> (fromIntegral <$> peek a)
 
 -- | Load a BMP file.
---
--- SDL has no general image decoder and these bindings do not include
--- SDL_image, so BMP is the format that can be read without extra libraries.
 loadBmp :: FilePath -> IO Surface
 loadBmp path =
   withText (Text.pack path) \cpath -> do
     ptr <- SDL.loadBMPSafe (constPtr cpath)
     checkPtr "SDL_LoadBMP" ptr >>= adoptSurface
+
+-- | Load an image in a format supported by SDL's built-in decoder.
+loadSurface :: FilePath -> IO Surface
+loadSurface path = withText (Text.pack path) \cpath ->
+  SDL.loadSurfaceSafe (constPtr cpath) >>= checkPtr "SDL_LoadSurface" >>= adoptSurface
+
+-- | Create a linearly resampled copy. Destroy the result after use.
+scaleSurface :: Surface -> Size -> IO Surface
+scaleSurface surface (Size w h) =
+  SDL.scaleSurfaceSafe (surfaceHandle surface) w h SDL.SDL_SCALEMODE_LINEAR
+    >>= checkPtr "SDL_ScaleSurface" >>= adoptSurface
+
+-- | Load a PNG file using SDL's built-in decoder (SDL 3.4 or newer).
+loadPng :: FilePath -> IO Surface
+loadPng path =
+  withText (Text.pack path) \cpath ->
+    SDL.loadPNGSafe (constPtr cpath) >>= checkPtr "SDL_LoadPNG" >>= adoptSurface
+
+-- | Decode a PNG already read into memory, for example by an async worker.
+loadPngBytes :: ByteString -> IO Surface
+loadPngBytes bytes = ByteString.useAsCStringLen bytes \(ptr, len) -> mask_ do
+  stream <- SDL.IO.ioFromConstMemSafe (constPtr (castPtr ptr)) (fromIntegral len)
+    >>= checkPtr "SDL_IOFromConstMem"
+  -- SDL closes the stream on both success and failure.
+  SDL.loadPNGIOSafe stream True >>= checkPtr "SDL_LoadPNG_IO" >>= adoptSurface
 
 -- | Save a surface as a BMP file.
 saveBmp :: FilePath -> Surface -> IO ()

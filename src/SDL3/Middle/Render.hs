@@ -24,6 +24,7 @@ module SDL3.Middle.Render
     -- * Raw handle
   , RendererHandle
   , rendererHandle
+  , rendererName
 
     -- * Frames
   , clear
@@ -53,6 +54,9 @@ module SDL3.Middle.Render
 
     -- * Logical presentation
   , setLogicalSize
+  , setIntegerLogicalSize
+  , windowToRenderPoint
+  , setRenderTarget
   , disableLogicalSize
 
     -- * Queries
@@ -64,6 +68,7 @@ module SDL3.Middle.Render
   , Texture
   , TextureHandle
   , textureHandle
+  , setTextureNearest
   , createTexture
   , createTextureFromSurface
   , updateTexture
@@ -121,7 +126,7 @@ import SDL3.Middle.Geometry
   , toSDLRect
   , toSDLFRect
   )
-import SDL3.Middle.Internal (check, checkPtr, constPtr, PtrConst, peekWidth, withText)
+import SDL3.Middle.Internal (check, checkPtr, constPtr, PtrConst, peekTextConst, peekWidth, withText)
 import SDL3.Middle.Window (Window, windowHandle)
 import SDL3.Sys.Blendmode qualified as SDL.Blendmode
 import SDL3.Sys.Rect qualified as SDL.Rect
@@ -137,6 +142,10 @@ newtype Renderer = Renderer RendererHandle
 -- | The raw SDL renderer pointer, for calls this library does not wrap.
 rendererHandle :: Renderer -> RendererHandle
 rendererHandle (Renderer ptr) = ptr
+
+-- | Name of the renderer backend.
+rendererName :: Renderer -> IO Text
+rendererName (Renderer ptr) = SDL.getRendererNameSafe ptr >>= peekTextConst
 
 instance Show Renderer where
   show (Renderer ptr) = "Renderer " <> show ptr
@@ -287,6 +296,11 @@ newtype Texture = Texture TextureHandle
 -- | The raw SDL texture pointer, for calls this library does not wrap.
 textureHandle :: Texture -> TextureHandle
 textureHandle (Texture ptr) = ptr
+
+-- | Sample the texture without interpolation.
+setTextureNearest :: Texture -> IO ()
+setTextureNearest (Texture ptr) =
+  SDL.setTextureScaleModeSafe ptr SDL.Surface.SDL_SCALEMODE_NEAREST >>= check "SDL_SetTextureScaleMode"
 
 instance Show Texture where
   show (Texture ptr) = "Texture " <> show ptr
@@ -577,11 +591,29 @@ setLogicalSize (Renderer ptr) (Size w h) =
   SDL.setRenderLogicalPresentation ptr w h SDL.SDL_LOGICAL_PRESENTATION_LETTERBOX
     >>= check "SDL_SetRenderLogicalPresentation"
 
+-- | Keep logical pixels integer-scaled and centered in the output.
+setIntegerLogicalSize :: Renderer -> Size -> IO ()
+setIntegerLogicalSize (Renderer ptr) (Size w h) =
+  SDL.setRenderLogicalPresentation ptr w h SDL.SDL_LOGICAL_PRESENTATION_INTEGER_SCALE
+    >>= check "SDL_SetRenderLogicalPresentation"
+
 -- | Draw in output pixels again.
 disableLogicalSize :: Renderer -> IO ()
 disableLogicalSize (Renderer ptr) =
   SDL.setRenderLogicalPresentation ptr 0 0 SDL.SDL_LOGICAL_PRESENTATION_DISABLED
     >>= check "SDL_SetRenderLogicalPresentation"
+
+-- | Convert a window-space pointer position to renderer coordinates.
+windowToRenderPoint :: Renderer -> FPoint -> IO FPoint
+windowToRenderPoint (Renderer ptr) (FPoint x y) =
+  alloca \outX -> alloca \outY -> do
+    SDL.renderCoordinatesFromWindowSafe ptr x y outX outY >>= check "SDL_RenderCoordinatesFromWindow"
+    FPoint <$> (realToFrac <$> peek outX) <*> (realToFrac <$> peek outY)
+
+-- | Draw into a target texture, or switch back to the window with 'Nothing'.
+setRenderTarget :: Renderer -> Maybe Texture -> IO ()
+setRenderTarget (Renderer ptr) target =
+  SDL.setRenderTargetSafe ptr (maybe nullPtr textureHandle target) >>= check "SDL_SetRenderTarget"
 
 -- | The renderer's output size in pixels.
 getOutputSize :: Renderer -> IO Size

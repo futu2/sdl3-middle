@@ -27,18 +27,22 @@ module Examples.Common
   , isQuitEvent
 
     -- * Helpers the C examples share
-  , checkerTexture
+  , assetPath
+  , loadExampleTexture
+  , sampleTexture
   , rgbF
   , oscillatingScale
+  , randInt
+  , randFloat
   ) where
 
+import Data.Int (Int32)
+import Foreign.C.Types (CFloat (..))
 import Data.List (nub)
 import Data.Text (Text)
-import Data.Word (Word32, Word64)
-import Control.Exception (bracketOnError)
-import Foreign.Marshal.Array (allocaArray)
-import Foreign.Ptr (Ptr)
-import Foreign.Storable (pokeElemOff)
+import Data.Word (Word64)
+import Control.Exception (bracket)
+import Paths_sdl3_middle (getDataFileName)
 
 import SDL3.Middle
 import SDL3.Middle.App.Types (putState)
@@ -158,33 +162,17 @@ oscillatingScale ms =
  where
   direction = if ms `mod` 2000 >= 1000 then 1 else -1
 
--- | A pixel buffer holding a checkerboard, in @RGBA8888@.
---
--- This stands in for the @sample.png@ the C examples load: the bindings do
--- not include SDL_image, so examples that need an image generate one.
-withCheckerPixels :: Int -> Int -> Int -> (Ptr Word32 -> IO a) -> IO a
-withCheckerPixels width height cell action =
-  allocaArray (width * height) \pixels -> do
-    mapM_ (write pixels) [0 .. width * height - 1]
-    action pixels
- where
-  write pixels i = do
-    let x = i `mod` width
-        y = i `div` width
-        on = ((x `div` cell) + (y `div` cell)) `mod` 2 == 0
-        colour = if on then 0xFFFFFFFF else 0x3F6FA8FF
-    pokeElemOff pixels i colour
+-- | Locate an asset both in a source checkout and when installed by Cabal.
+assetPath :: FilePath -> IO FilePath
+assetPath name = getDataFileName ("example/assets/" <> name)
 
--- | Build a texture holding a checkerboard.
-checkerTexture :: Renderer -> Int -> Int -> IO Texture
-checkerTexture renderer width height =
-  withCheckerPixels width height 32 \pixels ->
-    bracketOnError (createTexture renderer rgba8888 TextureStatic (Size w h)) destroyTexture \tex -> do
-      updateTexture tex (Rect 0 0 w h) pixels (width * 4)
-      pure tex
- where
-  w = fromIntegral width
-  h = fromIntegral height
+loadExampleTexture :: Renderer -> FilePath -> IO Texture
+loadExampleTexture renderer name =
+  bracket (assetPath name >>= loadPng) destroySurface
+    (createTextureFromSurface renderer . surfaceHandle)
+
+sampleTexture :: Renderer -> IO Texture
+sampleTexture renderer = loadExampleTexture renderer "sample.png"
 
 -- | Build an example whose callbacks run in 'AppM'.
 --
@@ -220,3 +208,10 @@ mkExampleMIn extraSubsystems exampleTitle logicalSize onInit onEvent onFrame =
     , appSize = logicalSize
     , appSubsystems = extraSubsystems
     }
+
+-- Use SDL's RNG for the examples whose C versions use it.
+foreign import ccall unsafe "SDL_rand" randInt :: Int32 -> IO Int32
+foreign import ccall unsafe "SDL_randf" sdlRandFloat :: IO CFloat
+
+randFloat :: IO Float
+randFloat = realToFrac <$> sdlRandFloat

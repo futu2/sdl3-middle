@@ -1,148 +1,79 @@
--- | Port of @examples/renderer/20-blending@ from SDL3.
---
--- Six panels draw the same three overlapping rectangles, each with a
--- different blend mode. Press Up and Down to raise or lower their alpha.
+-- | Port of SDL's blending example, including the custom screen blend and
+-- the renderer's unsupported-mode warning. Up/Down changes texture alpha.
 module Examples.Renderer20Blending (example) where
 
-
-import Data.Text qualified as Data.Text
-import Data.Word (Word8, Word32)
-import Foreign.Marshal.Alloc (mallocBytes)
-import Foreign.Ptr (Ptr)
-import Foreign.Storable (pokeElemOff)
+import Control.Monad (forM_, unless)
+import Data.Text (Text)
+import Data.Text qualified as Text
+import Data.Word (Word8)
 
 import Examples.Common qualified as C
-
 import SDL3.Middle
+import SDL3.Sys.Blendmode qualified as SDL
+import SDL3.Sys.Render qualified as SDL.Render
 
-rows, cols :: Int
-rows = 2
-cols = 3
-
-gridSize, panelSize, squareSize :: Float
-gridSize = (640 - 1) / 18
-panelSize = gridSize * 4
+squareSize, gridSize, panelSize, rowOffset, colOffset :: Float
 squareSize = 50
+gridSize = 639 / 18
+panelSize = gridSize * 4
+rowOffset = (480 - 2 * panelSize) / 4
+colOffset = gridSize * 3
 
-rowOffset, colOffset :: Float
-rowOffset = (480 - fromIntegral rows * panelSize) / 4
-colOffset = gridSize * fromIntegral cols
-
-redOffset, greenOffset, blueOffset :: Float
-redOffset = gridSize
-greenOffset = squareSize / 3 + gridSize
-blueOffset = squareSize * 2 / 3 + gridSize
-
--- | The blend modes the panels cycle through, and their labels.
-blendModes :: [(BlendMode, String)]
-blendModes =
-  [ (BlendNone, "NONE")
-  , (BlendAlpha, "BLEND")
-  , (BlendAdd, "ADD")
-  , (BlendMultiply, "MUL")
-  , (BlendAlpha, "SCREEN")
-  , (BlendAlpha, "CUSTOM")
-  ]
-
-data State = State
-  { redTex :: !Texture
-  , greenTex :: !Texture
-  , blueTex :: !Texture
-  , alpha :: !Word8
-  }
-
-example :: C.Example
-example =
-  C.mkExampleWith
-    "examples/renderer/blending"
-    (Size 640 480)
-    (\env -> do
-      r <- solidTexture (env.renderer) 0xFF0000
-      g <- solidTexture (env.renderer) 0x00FF00
-      b <- solidTexture (env.renderer) 0x0000FF
-      pure (State r g b 255))
-    (\_ st event -> press st event)
-    \env st -> do
-      let r = env.renderer
-          alpha = st.alpha
-      setDrawColor r (rgb 0 0 0)
-      clearWithCurrent r
-      -- Checkered backing for each panel, then its label.
-      mapM_ (drawBackdrop r) panels
-      mapM_ (labelPanel r) (zip [0 ..] (map snd blendModes))
-      setDrawColor r (rgb 255 255 255)
-      drawDebugText r 232 450 "UP/DOWN: CHANGE ALPHA"
-      drawDebugText r 280 460 (textOf ("ALPHA: " <> show alpha))
-
-      setTextureAlphaMod (st.redTex) (fromIntegral alpha / 255)
-      setTextureAlphaMod (st.greenTex) (fromIntegral alpha / 255)
-      setTextureAlphaMod (st.blueTex) (fromIntegral alpha / 255)
-
-      mapM_ (drawPanel r st) (zip blendModes panels)
-      pure st
- where
-  -- The C version stores alpha in a static and mutates it in the event
-  -- callback; the runner hands the event here before the frame is drawn.
-  press st event = case event of
-    KeyDown k
-      | isKey k KeyCursorUp -> pure (bump 8 st)
-      | isKey k KeyCursorDown -> pure (bump (-8) st)
-    _ -> pure st
-  bump delta st =
-    let current = fromIntegral (st.alpha) :: Int
-        next = max 0 (min 255 (current + delta))
-     in State st.redTex st.greenTex st.blueTex (fromIntegral next)
-
--- | A solid-colour texture the size of the rectangles.
-solidTexture :: Renderer -> Word32 -> IO Texture
-solidTexture renderer argb = do
-  let side = round squareSize
-  tex <- createTexture renderer rgba8888 TextureStatic (Size (fromIntegral side) (fromIntegral side))
-  pixels <- mallocBytes (side * side * 4)
-  mapM_ (\i -> pokeElemOff (pixels :: Ptr Word32) i (argb * 256 + 0xFF)) [0 .. side * side - 1 :: Int]
-  updateTexture tex (Rect 0 0 (fromIntegral side) (fromIntegral side)) pixels (side * 4)
-  pure tex
-
--- | The panel rectangles, left to right, top to bottom.
 panels :: [FRect]
 panels =
-  [ FRect (colOffset + fromIntegral c * panelSize) (rowOffset + fromIntegral rw * panelSize) panelSize panelSize
-  | rw <- [0 .. rows - 1]
-  , c <- [0 .. cols - 1]
+  [ FRect (col * panelSize + col * colOffset) (row * panelSize + (row + 1) * rowOffset) panelSize panelSize
+  | row <- [0, 1], col <- [0, 1, 2]
   ]
 
-panelX :: FRect -> Float
-panelX (FRect x _ _ _) = x
+blendModes :: SDL.SDL_BlendMode -> [(SDL.SDL_BlendMode, Text)]
+blendModes screen =
+  [ (SDL.SDL_BLENDMODE_NONE, "NONE"), (SDL.SDL_BLENDMODE_BLEND, "BLEND")
+  , (SDL.SDL_BLENDMODE_ADD, "ADD"), (SDL.SDL_BLENDMODE_MOD, "MOD")
+  , (SDL.SDL_BLENDMODE_MUL, "MUL"), (screen, "SCREEN \"CUSTOM\"")
+  ]
 
-panelY :: FRect -> Float
-panelY (FRect _ y _ _) = y
+example :: C.Example
+example = C.mkExampleWith "examples/renderer/blending" (Size 640 480)
+  (\env -> do
+    screen <- SDL.composeCustomBlendModeSafe
+      SDL.SDL_BLENDFACTOR_ONE_MINUS_DST_COLOR SDL.SDL_BLENDFACTOR_ONE SDL.SDL_BLENDOPERATION_ADD
+      SDL.SDL_BLENDFACTOR_ZERO SDL.SDL_BLENDFACTOR_ONE SDL.SDL_BLENDOPERATION_ADD
+    textures <- withSurface (Size 50 50) rgba8888 \surface ->
+      traverse (\color -> fillSurface surface color >> createTextureFromSurface env.renderer (surfaceHandle surface))
+        [rgb 255 0 0, rgb 0 255 0, rgb 0 0 255]
+    pure (textures, blendModes screen, 255 :: Word8))
+  (\_ state@(textures, modes, alpha) event -> pure case event of
+    KeyDown k | isKey k KeyCursorUp && alpha <= 247 -> (textures, modes, alpha + 8)
+    KeyDown k | isKey k KeyCursorDown && alpha >= 8 -> (textures, modes, alpha - 8)
+    _ -> state)
+  \env state@(textures, modes, alpha) -> do
+    let renderer = env.renderer
+    clear renderer black
+    forM_ (zip panels modes) \(panel, (_, name)) -> do
+      backdrop renderer panel
+      setDrawColor renderer white
+      drawDebugText renderer panel.x (panel.y - 15) name
+    mapM_ (drawRect renderer) panels
+    drawDebugText renderer 232 450 "UP/DOWN: CHANGE ALPHA"
+    drawDebugText renderer 280 460 ("ALPHA: " <> Text.pack (show alpha))
+    forM_ textures \texture -> setTextureAlphaMod texture (fromIntegral alpha / 255)
+    forM_ (zip panels modes) \(panel, (mode, _)) -> do
+      supported <- traverse (\texture -> SDL.Render.setTextureBlendModeSafe (textureHandle texture) mode) textures
+      forM_ (zip textures [gridSize, squareSize / 3 + gridSize, squareSize * 2 / 3 + gridSize]) \(texture, offset) ->
+        drawTextureAt renderer texture (FRect (panel.x + offset) (panel.y + offset) squareSize squareSize)
+      -- SDL can choose the nearest supported mode even when this call fails.
+      unless (case supported of { first : _ -> first; [] -> False }) do
+        let warning = FRect (panel.x + (panel.w - 104) / 2) (panel.y + panel.h - 8) 104 8
+        setDrawColor renderer black
+        fillRect renderer warning
+        setDrawColor renderer white
+        drawDebugText renderer warning.x warning.y "[UNSUPPORTED]"
+    pure state
 
--- | Draw a blend mode's name above its panel.
-labelPanel :: Renderer -> (Int, String) -> IO ()
-labelPanel r (i, name) = do
-  let panel = panels !! i
-  setDrawColor r (rgb 255 255 255)
-  drawDebugText r (panelX panel) (panelY panel - 15) (textOf name)
-
--- | Draw the two-tone grid a panel sits on.
-drawBackdrop :: Renderer -> FRect -> IO ()
-drawBackdrop r (FRect px py _ _) =
-  mapM_ tile [(x, y) | x <- [0 .. 3 :: Int], y <- [0 .. 3]]
- where
-  tile (cx, cy) = do
-    let dark = (cx + cy) `mod` 2 == 0
-    setDrawColor r (if dark then rgb 70 70 70 else rgb 110 110 110)
-    fillRect r (FRect (px + fromIntegral cx * gridSize) (py + fromIntegral cy * gridSize) gridSize gridSize)
-
--- | Draw the three translucent rectangles for one panel.
-drawPanel :: Renderer -> State -> ((BlendMode, String), FRect) -> IO ()
-drawPanel r st ((mode, _), FRect px py _ _) = do
-  setTextureBlendMode (st.redTex) mode
-  setTextureBlendMode (st.greenTex) mode
-  setTextureBlendMode (st.blueTex) mode
-  drawTextureAt r (st.redTex) (FRect (px + redOffset) (py + redOffset) squareSize squareSize)
-  drawTextureAt r (st.greenTex) (FRect (px + greenOffset) (py + greenOffset) squareSize squareSize)
-  drawTextureAt r (st.blueTex) (FRect (px + blueOffset) (py + blueOffset) squareSize squareSize)
-
-textOf :: String -> Data.Text.Text
-textOf = Data.Text.pack
+backdrop :: Renderer -> FRect -> IO ()
+backdrop renderer panel =
+  forM_ (takeWhile (< panel.y + panelSize) (iterate (+ gridSize) panel.y)) \y ->
+    forM_ (takeWhile (< panel.x + panelSize) (iterate (+ gridSize) panel.x)) \x -> do
+      let shade = if odd (truncate (x / gridSize + y / gridSize) :: Int) then 70 else 110
+      setDrawColor renderer (rgb shade shade shade)
+      fillRect renderer (FRect x y gridSize gridSize)

@@ -9,7 +9,7 @@
 module Examples.Renderer07StreamingTextures (example) where
 
 import Data.Word (Word32)
-import Foreign.Marshal.Alloc (mallocBytes)
+import Foreign.ForeignPtr (mallocForeignPtrBytes, withForeignPtr)
 import Foreign.Ptr (Ptr)
 import Foreign.Storable (pokeElemOff)
 
@@ -19,7 +19,7 @@ import SDL3.Middle
 import SDL3.Middle.Time qualified as Time
 
 textureSize :: Int
-textureSize = 200
+textureSize = 150
 
 example :: C.Example
 example =
@@ -28,17 +28,18 @@ example =
     (Size 640 480)
     (\env -> do
       tex <- createTexture (env.renderer) rgba8888 TextureStreaming (Size (fromIntegral textureSize) (fromIntegral textureSize))
-      pixels <- mallocBytes (textureSize * textureSize * 4)
+      pixels <- mallocForeignPtrBytes (textureSize * textureSize * 4)
       pure (tex, pixels))
     (\_ _ _ -> pure ())
     \env (texture, pixels) -> do
       ms <- Time.ticksMS
       let scale = C.oscillatingScale ms
           stripHeight = textureSize `div` 10
-          stripTop = round (fromIntegral (textureSize - stripHeight) * ((scale + 1) / 2))
+          stripTop = truncate (fromIntegral (textureSize - stripHeight) * ((scale + 1) / 2))
           r = env.renderer
-      fillStripe pixels stripTop stripHeight
-      updateTexture texture (Rect 0 0 (fromIntegral textureSize) (fromIntegral textureSize)) pixels (textureSize * 4)
+      withForeignPtr pixels \buffer -> do
+        fillStripe buffer stripTop stripHeight
+        updateTexture texture (Rect 0 0 (fromIntegral textureSize) (fromIntegral textureSize)) buffer (textureSize * 4)
 
       setDrawColor r (rgb 66 66 66)
       clearWithCurrent r

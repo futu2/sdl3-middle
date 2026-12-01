@@ -30,7 +30,7 @@ data PowerInfo = PowerInfo
     state :: !PowerState
   , -- | Percentage remaining, or 'Nothing' when the OS does not say.
     level :: !(Maybe Int)
-  , -- | Seconds of runtime left, or 'Nothing' when unknown or charging.
+  , -- | Estimated seconds of battery life left, or 'Nothing' when unavailable.
     secondsLeft :: !(Maybe Int)
   }
   deriving stock (Eq, Show)
@@ -41,7 +41,7 @@ data PowerState
     PowerUnknown
   | -- | Running on battery.
     PowerOnBattery
-  | -- | Plugged in and not charging.
+  | -- | Plugged in with no battery available.
     PowerNoBattery
   | -- | Plugged in and charging.
     PowerCharging
@@ -51,11 +51,12 @@ data PowerState
     PowerError
   deriving stock (Eq, Ord, Show, Enum, Bounded)
 
--- | Read the machine's power state.
+-- | Read the machine's power state. The readings are estimates, and calls to
+-- this function must not run concurrently.
 powerInfo :: IO PowerInfo
 powerInfo =
-  alloca \levelPtr -> alloca \secondsPtr -> do
-    raw <- SDL.getPowerInfoSafe levelPtr secondsPtr
+  alloca \secondsPtr -> alloca \levelPtr -> do
+    raw <- SDL.getPowerInfoSafe secondsPtr levelPtr
     percent <- peek levelPtr
     seconds <- peek secondsPtr
     pure

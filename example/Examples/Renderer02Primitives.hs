@@ -5,6 +5,7 @@
 module Examples.Renderer02Primitives (example) where
 
 
+import Control.Monad (replicateM)
 import SDL3.Middle
 import Examples.Common
 
@@ -13,9 +14,9 @@ example =
   mkExample
     "examples/renderer/primitives"
     (Size 640 480)
-    (\_ -> pure points)
+    (\_ -> replicateM 500 (FPoint <$> ((+ 100) . (* 440) <$> randFloat) <*> ((+ 100) . (* 280) <$> randFloat)))
     (\_ _ _ -> pure ())
-    \env _ -> do
+    \env points -> do
       let renderer = env.renderer
       setDrawColor renderer (rgb 33 33 33)
       clearWithCurrent renderer
@@ -32,14 +33,3 @@ example =
       setDrawColor renderer (rgb 255 255 0)
       drawLine renderer 0 0 640 480
       drawLine renderer 0 480 640 0
- where
-  -- The C original seeds these with SDL_randf(); fixed values keep the output
-  -- reproducible and avoid needing SDL's RNG.
-  points :: [FPoint]
-  points = [FPoint (sx * 440 + 100) (sy * 280 + 100) | (sx, sy) <- seeds]
-  seeds :: [(Float, Float)]
-  seeds =
-    [ (0.11, 0.31), (0.42, 0.67), (0.73, 0.22), (0.28, 0.84)
-    , (0.61, 0.47), (0.87, 0.71), (0.19, 0.58), (0.53, 0.13)
-    , (0.76, 0.91), (0.35, 0.36), (0.92, 0.05), (0.07, 0.95)
-    ]

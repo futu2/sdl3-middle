@@ -15,9 +15,9 @@
 -- * 'openFileAsync' and friends take a continuation, for programs that must
 --   keep drawing.
 --
--- Both are built on a callback that SDL invokes exactly once, with either a
--- list of chosen paths or a null pointer meaning cancellation. The blocking
--- form publishes that answer through an 'MVar'.
+-- SDL passes a null pointer on error, an empty list on cancellation, or a
+-- list of selected paths. On backends that require pumping SDL events while a
+-- dialog is open (such as XDG Portals), use the asynchronous API.
 module SDL3.Middle.Dialog
   ( -- * Blocking
     openFile
@@ -27,6 +27,7 @@ module SDL3.Middle.Dialog
 
     -- * Asynchronous
   , openFileAsync
+  , openFilesAsyncAt
   , saveFileAsync
   , openFolderAsync
 
@@ -36,21 +37,25 @@ module SDL3.Middle.Dialog
   , DialogResult (..)
   ) where
 
-import Control.Concurrent.MVar (newEmptyMVar, putMVar, takeMVar)
-import Control.Concurrent (forkIO)
-import Control.Exception (bracket)
+import Control.Concurrent (MVar, forkIO, newEmptyMVar, putMVar, takeMVar)
+import Control.Exception (mask_, onException)
+import Data.ByteString qualified as ByteString
 import Data.Int (Int32)
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Foreign.C.String (peekCString)
-import Foreign.Marshal.Array (allocaArray)
-import Foreign.Ptr (FunPtr, Ptr, castFunPtr, castPtr, freeHaskellFunPtr, nullPtr)
+import Data.Text.Encoding (encodeUtf8)
 import Data.Void (Void)
 import Foreign.C.Types (CChar)
-import Foreign.Storable (peekElemOff, pokeElemOff)
+import Foreign.Marshal.Alloc (free)
+import Foreign.Marshal.Array (newArray, newArray0)
+import Foreign.Ptr (FunPtr, Ptr, castFunPtr, castPtr, nullPtr)
+import Foreign.StablePtr (castPtrToStablePtr, castStablePtrToPtr, deRefStablePtr, freeStablePtr, newStablePtr)
+import Foreign.Storable (peekElemOff)
 
-import SDL3.Middle.Internal (constPtr, PtrConst, withText)
+import SDL3.Middle.Internal (constPtr, getErrorText, peekText, PtrConst)
+import SDL3.Middle.Window (Window, windowHandle)
 import SDL3.Sys.Dialog qualified as SDL
+import SDL3.Sys.Video qualified as SDL.Video
 
 -- | A file-type filter shown in the dialog.
 data FileFilter = FileFilter
@@ -77,141 +82,121 @@ data DialogResult
 
 -- | Choose one file to open.
 openFile :: Maybe (Ptr ()) -> [FileFilter] -> IO DialogResult
-openFile parent filters =
-  blocking \sink ->
-    withFilters filters \cFilters count ->
-      SDL.showOpenFileDialogSafe sink (fromMaybeNull parent) nullPtr cFilters count (constPtr nullPtr) False
+openFile parent filters = blocking (openFileAsync parent filters)
 
 -- | Choose one or more files to open.
 openFiles :: Maybe (Ptr ()) -> [FileFilter] -> IO DialogResult
-openFiles parent filters =
-  blocking \sink ->
-    withFilters filters \cFilters count ->
-      SDL.showOpenFileDialogSafe sink (fromMaybeNull parent) nullPtr cFilters count (constPtr nullPtr) True
+openFiles parent filters = blocking (showOpen True parent filters Nothing)
 
 -- | Choose a file to save to.
 saveFile :: Maybe (Ptr ()) -> [FileFilter] -> IO DialogResult
-saveFile parent filters =
-  blocking \sink ->
-    withFilters filters \cFilters count ->
-      SDL.showSaveFileDialogSafe sink (fromMaybeNull parent) nullPtr cFilters count (constPtr nullPtr)
+saveFile parent filters = blocking (saveFileAsync parent filters)
 
 -- | Choose a folder.
 openFolder :: Maybe (Ptr ()) -> IO DialogResult
-openFolder parent =
-  blocking \sink ->
-    SDL.showOpenFolderDialogSafe sink (fromMaybeNull parent) nullPtr (constPtr nullPtr) False
+openFolder parent = blocking (openFolderAsync parent)
 
 -- * Asynchronous
 
 -- | Choose a file to open, without blocking.
 openFileAsync :: Maybe (Ptr ()) -> [FileFilter] -> (DialogResult -> IO ()) -> IO ()
-openFileAsync parent filters continuation =
-  asynchronous continuation \sink ->
-    withFilters filters \cFilters count ->
-      SDL.showOpenFileDialogSafe sink (fromMaybeNull parent) nullPtr cFilters count (constPtr nullPtr) False
+openFileAsync parent filters = showOpen False parent filters Nothing
+
+-- | Choose one or more files, optionally starting at the given path.
+-- Call on the main thread and keep the parent window alive while it is open.
+openFilesAsyncAt :: Maybe Window -> [FileFilter] -> Maybe FilePath -> (DialogResult -> IO ()) -> IO ()
+openFilesAsyncAt parent = showOpen True (castPtr . windowHandle <$> parent)
+
+showOpen :: Bool -> Maybe (Ptr ()) -> [FileFilter] -> Maybe FilePath -> (DialogResult -> IO ()) -> IO ()
+showOpen multiple parent filters location continuation =
+  asynchronous filters location continuation \sink dataPtr cFilters count cLocation ->
+    SDL.showOpenFileDialogSafe sink dataPtr (fromMaybeNull parent) cFilters count cLocation multiple
 
 -- | Choose a file to save to, without blocking.
 saveFileAsync :: Maybe (Ptr ()) -> [FileFilter] -> (DialogResult -> IO ()) -> IO ()
 saveFileAsync parent filters continuation =
-  asynchronous continuation \sink ->
-    withFilters filters \cFilters count ->
-      SDL.showSaveFileDialogSafe sink (fromMaybeNull parent) nullPtr cFilters count (constPtr nullPtr)
+  asynchronous filters Nothing continuation \sink dataPtr cFilters count _ ->
+    SDL.showSaveFileDialogSafe sink dataPtr (fromMaybeNull parent) cFilters count (constPtr nullPtr)
 
 -- | Choose a folder, without blocking.
 openFolderAsync :: Maybe (Ptr ()) -> (DialogResult -> IO ()) -> IO ()
 openFolderAsync parent continuation =
-  asynchronous continuation \sink ->
-    SDL.showOpenFolderDialogSafe sink (fromMaybeNull parent) nullPtr (constPtr nullPtr) False
+  asynchronous [] Nothing continuation \sink dataPtr _ _ _ ->
+    SDL.showOpenFolderDialogSafe sink dataPtr (fromMaybeNull parent) (constPtr nullPtr) False
 
 -- * Machinery
 
--- | The C signature SDL expects: user data, a null-terminated path array, and
--- a count that SDL leaves at zero for these dialogs.
 type RawCallback = Ptr () -> Ptr (Ptr CChar) -> Int32 -> IO ()
 
--- | Turn a Haskell function into the callback SDL takes.
---
--- Declared here rather than reusing the binding's @ToFunPtr@ instance, because
--- that instance lives in a private sublibrary. 'castFunPtr' is safe: both
--- sides have the same @-> IO ()@ shape.
-mkCallback :: RawCallback -> IO (FunPtr RawCallback)
-mkCallback = foreignWrapper
+-- Use one static callback, with an independent mailbox for each dialog.
+-- There is no dynamically allocated function pointer to free while SDL is
+-- still returning from the callback.
+foreign export ccall hs_sdl3_middle_dialog_result :: RawCallback
+foreign import ccall "&hs_sdl3_middle_dialog_result"
+  dialogCallback :: FunPtr RawCallback
 
-foreign import ccall "wrapper"
-  foreignWrapper :: RawCallback -> IO (FunPtr RawCallback)
+hs_sdl3_middle_dialog_result :: RawCallback
+hs_sdl3_middle_dialog_result userdata files _ = do
+  box <- deRefStablePtr (castPtrToStablePtr userdata) :: IO (MVar DialogResult)
+  interpret files >>= putMVar box
 
--- | Wrap the raw callback in SDL's newtype.
-toSink :: FunPtr RawCallback -> SDL.SDL_DialogFileCallback
-toSink = SDL.SDL_DialogFileCallback . castFunPtr
-
--- | Run a dialog and wait for the answer.
-blocking :: (SDL.SDL_DialogFileCallback -> IO ()) -> IO DialogResult
+blocking :: ((DialogResult -> IO ()) -> IO ()) -> IO DialogResult
 blocking start = do
   box <- newEmptyMVar
-  bracket (mkCallback (\_ files _ -> putMVar box =<< interpret files)) freeHaskellFunPtr \raw -> do
-    start (toSink raw)
-    takeMVar box
+  start (putMVar box)
+  takeMVar box
 
--- | Run a dialog and hand the answer to a continuation.
---
--- The callback must outlive this call, so freeing it is deferred until SDL has
--- answered — which is why it is the callback itself that frees the wrapper.
-asynchronous :: (DialogResult -> IO ()) -> (SDL.SDL_DialogFileCallback -> IO ()) -> IO ()
-asynchronous continuation start = do
+-- SDL can keep the filter pointers after the show call returns. Allocate them
+-- on the heap and release them only when both the call and its callback ran.
+asynchronous
+  :: [FileFilter]
+  -> Maybe FilePath
+  -> (DialogResult -> IO ())
+  -> (SDL.SDL_DialogFileCallback -> Ptr Void -> PtrConst SDL.SDL_DialogFileFilter -> Int32 -> PtrConst CChar -> IO ())
+  -> IO ()
+asynchronous filters location continuation start = mask_ do
   box <- newEmptyMVar
-  raw <- mkCallback \_ files _ -> putMVar box =<< interpret files
-  start (toSink raw)
-  -- Wait off the callstack: SDL may answer on its own thread long after this
-  -- function returns, so a dedicated thread collects the answer.
+  (entries, releaseEntries) <- allocFilters filters
+  loc <- maybe (pure nullPtr) (newText . Text.pack) location `onException` releaseEntries
+  let releaseArgs = releaseEntries >> free loc
+  userdata <- newStablePtr box `onException` releaseArgs
+  let release = freeStablePtr userdata >> releaseArgs
+  start (SDL.SDL_DialogFileCallback (castFunPtr dialogCallback)) (castPtr (castStablePtrToPtr userdata))
+    (constPtr entries) (fromIntegral (length filters)) (constPtr loc) `onException` release
   _ <- forkIO do
     result <- takeMVar box
-    freeHaskellFunPtr raw
+    release
     continuation result
   pure ()
 
--- | Read SDL's answer: either a null pointer (cancelled) or a path array.
 interpret :: Ptr (Ptr CChar) -> IO DialogResult
 interpret files
-  | files == nullPtr = pure Cancelled
-  | otherwise = Chosen <$> readPaths files
-
--- | SDL hands back a null-terminated array of C strings.
-readPaths :: Ptr (Ptr CChar) -> IO [FilePath]
-readPaths files = go 0
+  | files == nullPtr = DialogFailed <$> getErrorText
+  | otherwise = do
+      paths <- readPaths 0
+      pure (if null paths then Cancelled else Chosen paths)
  where
-  go i = do
+  readPaths i = do
     entry <- peekElemOff files i
     if entry == nullPtr
       then pure []
-      else do
-        path <- peekCString entry
-        rest <- go (i + 1)
-        pure (path : rest)
+      else (:) <$> (Text.unpack <$> peekText entry) <*> readPaths (i + 1)
 
--- | Marshal the filter list for the duration of the call.
---
--- SDL wants each filter's patterns as a single semicolon-separated string, so
--- the C strings live inside the nested 'withText' scopes that enclose the
--- dialog call.
-withFilters :: [FileFilter] -> (PtrConst SDL.SDL_DialogFileFilter -> Int32 -> IO a) -> IO a
-withFilters filters action = go filters []
+allocFilters :: [FileFilter] -> IO (Ptr SDL.SDL_DialogFileFilter, IO ())
+allocFilters [] = pure (nullPtr, pure ())
+allocFilters filters = allocate filters [] (pure ())
  where
-  go [] build = allocateAndRun (reverse build)
-  go (f : rest) build =
-    withText f.name \cname ->
-      withText (Text.intercalate ";" f.patterns) \cpattern ->
-        go rest ((cname, cpattern) : build)
+  allocate [] build release = do
+    array <- newArray (reverse build) `onException` release
+    pure (array, free array >> release)
+  allocate (f : rest) build release = do
+    cname <- newText f.name `onException` release
+    cpattern <- newText (Text.intercalate ";" f.patterns) `onException` (free cname >> release)
+    allocate rest (SDL.SDL_DialogFileFilter (constPtr cname) (constPtr cpattern) : build)
+      (free cpattern >> free cname >> release)
 
-  allocateAndRun marshalled =
-    allocaArray (max 1 (length marshalled)) \array -> do
-      mapM_ (\(i, pair) -> writeOne array i pair) (zip [0 ..] marshalled)
-      action (constPtr array) (fromIntegral (length marshalled))
+newText :: Text -> IO (Ptr CChar)
+newText = newArray0 0 . map fromIntegral . ByteString.unpack . encodeUtf8
 
-  -- The filter struct holds pointers; the strings they point at are kept alive
-  -- by the enclosing withText scopes.
-  writeOne array i (cname, cpattern) =
-    pokeElemOff array i (SDL.SDL_DialogFileFilter (constPtr cname) (constPtr cpattern))
-
-fromMaybeNull :: Maybe (Ptr ()) -> Ptr Void
-fromMaybeNull = maybe nullPtr (castPtr)
+fromMaybeNull :: Maybe (Ptr ()) -> Ptr SDL.Video.SDL_Window
+fromMaybeNull = maybe nullPtr castPtr

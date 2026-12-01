@@ -20,14 +20,15 @@ module SDL3.Middle.Locale
 
 import Data.Text (Text)
 import Data.Text qualified as Text
-import Control.Monad ((>=>))
+import Control.Exception (bracket)
 import Foreign.Marshal.Alloc (alloca)
 import Foreign.Marshal.Array (peekArray)
-import Foreign.Ptr (nullPtr)
+import Foreign.Ptr (castPtr, nullPtr)
 import Foreign.Storable (peek)
 
 import SDL3.Middle.Internal (peekTextConst, unConstPtr)
 import SDL3.Sys.Locale qualified as SDL
+import SDL3.Sys.Stdinc qualified as SDL.Stdinc
 
 -- | One entry in the user's preference list.
 data Locale = Locale
@@ -41,13 +42,13 @@ data Locale = Locale
 -- | The user's preferred languages, most preferred first.
 preferredLocales :: IO [Locale]
 preferredLocales = alloca \countPtr -> do
-  entries <- SDL.getPreferredLocalesSafe countPtr
-  if entries == nullPtr
-    then pure []
-    else do
-      count <- peek countPtr
-      raw <- peekArray (max 0 (fromIntegral count)) entries
-      mapM (peek >=> pure) raw >>= mapM toLocale
+  bracket (SDL.getPreferredLocalesSafe countPtr) (SDL.Stdinc.free . castPtr) \entries ->
+    if entries == nullPtr
+      then pure []
+      else do
+        count <- peek countPtr
+        raw <- peekArray (max 0 (fromIntegral count)) entries
+        mapM (\entry -> peek entry >>= toLocale) raw
  where
   toLocale SDL.SDL_Locale {SDL.language = langPtr, SDL.country = countryPtr}
     | unConstPtr langPtr == nullPtr = pure (Locale "" "")

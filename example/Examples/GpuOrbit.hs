@@ -1,10 +1,9 @@
 -- | Port of @examples/gpu/01-orbital-simulation@ from SDL3.
 --
 -- Asteroids orbit the origin under Newtonian gravity, integrated on the GPU by
--- a compute shader and drawn as instanced meshes. Everything the GPU API offers
--- is used at once: a compute pipeline, a storage buffer that both the compute
--- and vertex stages read, pushed uniforms for the simulation and the camera,
--- and an instanced draw.
+-- a compute shader and drawn as instanced meshes. The compute and vertex
+-- stages share a storage buffer, with pushed uniforms for the simulation
+-- and the camera.
 --
 -- The render target is an offscreen texture; its pixels are copied to the CPU
 -- each frame and handed to the window's renderer as an ordinary texture. Going
@@ -21,11 +20,11 @@ import Data.ByteString.Lazy qualified as Lazy
 import Data.IORef (IORef, newIORef, readIORef, writeIORef)
 import Data.Text (Text)
 import Data.Text qualified as Text
+import Data.Word (Word64)
 import Foreign.Ptr (castPtr)
 import qualified System.IO
 
 import Examples.Common qualified as C
-import Examples.Common ()
 
 import SDL3.Middle
 import SDL3.Middle.Gpu qualified as Gpu
@@ -40,6 +39,10 @@ imageSize = 256
 asteroidCount :: Int
 asteroidCount = 2000
 
+-- | Must match the compute shader's local_size_x.
+workgroupSize :: Int
+workgroupSize = 64
+
 -- | The shared mesh each asteroid is drawn as: an octahedron, eight triangles.
 meshVertices :: [Float]
 meshVertices =
@@ -48,9 +51,9 @@ meshVertices =
   , 0, 1, 0, -1, 0, 0, 0, 0, -1
   , 0, 1, 0, 0, 0, -1, 1, 0, 0
   , 0, -1, 0, 0, 0, 1, 1, 0, 0
-  , 0, -1, 0, 1, 0, 0, 0, 0, 1
+  , 0, -1, 0, -1, 0, 0, 0, 0, 1
   , 0, -1, 0, 0, 0, -1, -1, 0, 0
-  , 0, -1, 0, -1, 0, 0, 0, 0, -1
+  , 0, -1, 0, 1, 0, 0, 0, 0, -1
   ]
 
 -- | What the GPU side needs to keep between frames.
@@ -62,8 +65,7 @@ data Scene = Scene
   , mesh :: !Gpu.Buffer
   , target :: !Gpu.GpuTexture
   , display :: !Texture
-  , -- | Accumulated simulation time, in seconds, for the pushed uniform.
-    clock :: !(IORef Double)
+  , lastTick :: !(IORef Word64)
   , -- | Whether the first frame has been reported, for the diagnostics.
     reported :: !(IORef Bool)
   }
@@ -71,11 +73,12 @@ data Scene = Scene
 data State = State
   { scene :: !(Maybe Scene)
   , message :: !Text
+  , timescale :: !Int
   }
 
 example :: C.Example
 example =
-  C.mkExample
+  C.mkExampleWith
     "gpu/orbital-simulation"
     (Size 640 480)
     (\env -> do
@@ -83,19 +86,23 @@ example =
       case built of
         Left exception -> do
           System.IO.hPutStrLn System.IO.stderr ("GPU: setup failed: " <> show exception)
-          pure (State Nothing ("GPU setup failed: " <> Text.take 60 (Text.pack (show exception))))
-        Right scene -> pure (State (Just scene) "Asteroids, simulated on the GPU"))
-    (\_ _ _ -> pure ())
+          pure (State Nothing ("GPU setup failed: " <> Text.take 60 (Text.pack (show exception))) 16)
+        Right scene -> pure (State (Just scene) "" 16))
+    (\_ state event -> pure $ case event of
+      KeyDown k | k.key == KeyLeft -> state {timescale = max 1 (state.timescale `div` 2)}
+                | k.key == KeyRight -> state {timescale = min 32 (state.timescale * 2)}
+      _ -> state)
     \env state -> do
       case state.scene of
         Nothing -> drawMessage env state.message
         Just scene -> do
-          result <- try @SomeException (render env scene)
+          result <- try @SomeException (render env scene state.timescale)
           case result of
             Left exception -> do
               System.IO.hPutStrLn System.IO.stderr ("GPU: render failed: " <> show exception)
               drawMessage env ("Render failed: " <> Text.take 60 (Text.pack (show exception)))
             Right () -> pure ()
+      pure state
 
 -- | Build every GPU resource once.
 build :: AppEnv -> IO Scene
@@ -104,7 +111,7 @@ build env = do
   let bodySize = asteroidCount * 32
   seeds <- asteroidSeeds asteroidCount
   storage <- Gpu.createBufferWith device Gpu.storageReadFlags bodySize seeds
-  compute <- Gpu.createComputePipeline device Shaders.orbitComputeSpirV 64 1
+  compute <- Gpu.createComputePipelineWith device Shaders.orbitComputeSpirV workgroupSize (Gpu.ComputeBindings 0 1 1)
   vertex <- Gpu.createShader device Gpu.VertexStage Shaders.orbitVertexSpirV
     Gpu.noBindings {Gpu.storageBuffers = 1, Gpu.uniformBuffers = 1}
   fragment <- Gpu.createShader device Gpu.FragmentStage Shaders.orbitFragmentSpirV Gpu.noBindings
@@ -122,49 +129,45 @@ build env = do
   meshBytes <- floats meshVertices
   mesh <- Gpu.createBuffer device Gpu.VertexBuffer (ByteString.length meshBytes) meshBytes
   display <- createTexture env.renderer rgba32 TextureStreaming (Size (fromIntegral imageSize) (fromIntegral imageSize))
-  clock <- newIORef 0
+  lastTick <- newIORef =<< ticksNS
   reported <- newIORef False
-  pure (Scene device compute pipeline storage mesh target display clock reported)
+  pure (Scene device compute pipeline storage mesh target display lastTick reported)
 
 -- | Advance the simulation by one frame and show the result.
-render :: AppEnv -> Scene -> IO ()
-render env scene = do
-  -- One compute step per frame, with a fixed delta so the motion is smooth and
-  -- does not depend on how fast frames arrive.
-  let delta = 1.0 / 60.0 :: Float
-  elapsed <- readIORef scene.clock
-  writeIORef scene.clock (elapsed + realToFrac delta)
+render :: AppEnv -> Scene -> Int -> IO ()
+render env scene timescale = do
+  -- Use real elapsed time, but don't take a huge step after a stall.
+  tick <- ticksNS
+  previous <- readIORef scene.lastTick
+  writeIORef scene.lastTick tick
+  let delta = min (1 / 30) (fromIntegral (tick - previous) / 1e9)
 
-  computeCommand <- Gpu.acquireCommandBuffer scene.device
-  Gpu.pushComputeUniforms computeCommand 0 (uniformBytes 1.0 (fromIntegral asteroidCount) delta)
-  computePass <- Gpu.beginComputePass computeCommand scene.storage
+  command <- Gpu.acquireCommandBuffer scene.device
+  Gpu.pushComputeUniforms command 0 (uniformBytes (fromIntegral timescale) (fromIntegral asteroidCount) delta)
+  computePass <- Gpu.beginComputePass command scene.storage
   Gpu.bindComputePipeline computePass scene.compute
-  Gpu.bindComputeStorageBuffers computePass 0 [scene.storage]
-  Gpu.dispatchCompute computePass (asteroidCount `div` 64 + 1)
+  Gpu.dispatchCompute computePass ((asteroidCount + workgroupSize - 1) `div` workgroupSize)
   Gpu.endComputePass computePass
-  Gpu.submitCommandBuffer computeCommand
 
-  drawCommand <- Gpu.acquireCommandBuffer scene.device
   let camera =
         Gpu.mat4Bytes
           ( Gpu.perspective4 (pi / 3) 1.0 100.0 4000.0
               `Gpu.mulMat4` Gpu.lookAt4 (0, 900, 1200) (0, 0, 0) (0, 1, 0)
           )
-  Gpu.pushVertexUniforms drawCommand 0 camera
+  Gpu.pushVertexUniforms command 0 camera
   let colourTarget =
         Gpu.ColorTarget
           { Gpu.target = Gpu.gpuTextureHandle scene.target
           , Gpu.clear = Just (0.0, 0.0, 0.03, 1)
           , Gpu.keepContents = False
           }
-  pass <- Gpu.beginRenderPass drawCommand colourTarget
+  pass <- Gpu.beginRenderPass command colourTarget
   Gpu.bindPipeline pass scene.pipeline
   Gpu.bindVertexBuffer pass scene.mesh
   Gpu.bindVertexStorageBuffers pass 0 [scene.storage]
   Gpu.drawPrimitivesInstances pass (length meshVertices `div` 3) asteroidCount
   Gpu.endRenderPass pass
-  Gpu.submitCommandBuffer drawCommand
-  Gpu.waitForGPUIdle scene.device
+  Gpu.submitCommandBuffer command
 
   -- Copy the result into the window's texture and show it.
   pixels <- Gpu.readTexture scene.device scene.target imageSize imageSize
@@ -181,9 +184,11 @@ render env scene = do
   let r = env.renderer
   setDrawColor r (rgb 0 0 0)
   clearWithCurrent r
-  drawTexture r scene.display
+  -- Keep the square projection square in the 640x480 logical viewport.
+  drawTextureAt r scene.display (FRect 80 0 480 480)
   setDrawColor r (rgb 220 230 255)
   drawDebugText r 8 8 (Text.pack (show asteroidCount) <> " asteroids, integrated on the GPU")
+  drawDebugText r 8 24 ("Time: " <> Text.pack (show timescale) <> "x  (Left/Right to adjust)")
 
 -- | Report a problem on the window instead of leaving it blank.
 drawMessage :: AppEnv -> Text -> IO ()
@@ -194,11 +199,11 @@ drawMessage env message = do
   setDrawColor r (rgb 255 120 120)
   drawDebugText r 16 16 message
 
--- | The three floats the compute shader reads.
+-- | The three floats and trailing std140 padding the compute shader reads.
 uniformBytes :: Float -> Float -> Float -> ByteString.ByteString
 uniformBytes timescale count delta =
   Lazy.toStrict . Builder.toLazyByteString $
-    Builder.floatLE timescale <> Builder.floatLE count <> Builder.floatLE delta
+    Builder.floatLE timescale <> Builder.floatLE count <> Builder.floatLE delta <> Builder.floatLE 0
 
 -- | Two vec4s per asteroid: position then velocity, both padded for std430.
 --
@@ -211,15 +216,18 @@ asteroidSeeds count =
     [ let angle = fromIntegral i * 0.37
           radius = 300.0 + fromIntegral (i `mod` 97) * 4.0
           speed = sqrt (3.6e5 / radius)
-          tilt = 0.15
+          -- Rotate both position and velocity into the same orbital plane.
+          tilt = fromIntegral (i `mod` 17 - 8) * 0.025
+          sinTilt = sin tilt
+          cosTilt = cos tilt
        in mconcat
             [ Builder.floatLE (radius * cos angle)
-            , Builder.floatLE (radius * sin angle * tilt)
-            , Builder.floatLE (radius * sin angle)
+            , Builder.floatLE (radius * sin angle * sinTilt)
+            , Builder.floatLE (radius * sin angle * cosTilt)
             , Builder.floatLE 0
             , Builder.floatLE (-sin angle * speed)
-            , Builder.floatLE (cos angle * speed * tilt)
-            , Builder.floatLE (cos angle * speed)
+            , Builder.floatLE (cos angle * speed * sinTilt)
+            , Builder.floatLE (cos angle * speed * cosTilt)
             , Builder.floatLE 0
             ]
     | i <- [0 .. count - 1]

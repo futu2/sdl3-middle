@@ -17,9 +17,21 @@ copyright:      2026 sdl3 contributors
 license:        BSD-3-Clause
 license-file:   LICENSE
 build-type:     Simple
+data-files:
+    example/assets/*.png
+    example/assets/*.wav
+    example/assets/*.pcm
+    example/assets/SDL-LICENSE.txt
 extra-source-files:
     README.md
     CHANGELOG.md
+    example/shaders/*.comp
+    example/shaders/*.vert
+    example/assets/README.md
+    docs/example-audit.md
+    tools/example-audit/run.py
+    tools/example-audit/probe.c
+    tools/example-audit/png-compat.h
 
 library
   exposed-modules:
@@ -149,6 +161,7 @@ executable sdl3-middle
       example
   default-extensions:
       BlockArguments
+      TypeApplications
       DerivingStrategies
       DuplicateRecordFields
       LambdaCase
@@ -162,7 +175,9 @@ executable sdl3-middle
       base
     , bytestring
     , containers
+    , directory
     , sdl3-middle
+    , sdl3-bindgen-sys
     , text
     , time
   default-language: GHC2021

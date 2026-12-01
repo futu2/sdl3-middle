@@ -8,7 +8,7 @@ module Examples.Renderer19AffineTextures (example) where
 import Data.Bits (complement, shiftL, testBit, xor, (.&.), (.|.))
 
 import Examples.Common qualified as C
-import Examples.Common (checkerTexture)
+import Examples.Common (sampleTexture)
 
 import SDL3.Middle
 import SDL3.Middle.Time qualified as Time
@@ -22,7 +22,7 @@ example =
   C.mkExample
     "examples/renderer/affine-textures"
     (Size 640 480)
-    (\env -> checkerTexture (env.renderer) 128 128)
+    (\env -> sampleTexture env.renderer)
     (\_ _ _ -> pure ())
     \env texture -> do
       ms <- Time.ticksMS

@@ -23,7 +23,7 @@ module SDL3.Middle.Events
 
     -- * Events
   , Event (..)
-  , KeyEvent (..)
+  , KeyEvent (KeyEvent, key, repeated, keycode)
   , isKey
   , MouseButton (..)
   , MouseMotion (..)
@@ -60,6 +60,7 @@ import Foreign.Ptr (Ptr, castPtr)
 import Foreign.Storable (peek)
 import GHC.Records (getField)
 
+import SDL3.Middle.Camera (CameraId (..))
 import SDL3.Middle.Geometry (FPoint (..), Point (..))
 import SDL3.Middle.Gamepad (Axis (..), Button (..), GamepadId (..))
 import SDL3.Middle.Joystick (Hat, JoystickId (..), hatFromMask)
@@ -79,11 +80,20 @@ import SDL3.Sys.Scancode qualified as SDL.Scancode
 type EventHandle = SDL.SDL_Event
 
 -- | A keyboard action.
-data KeyEvent = KeyEvent
+data KeyEvent = KeyboardAction
   { key :: !Key
   , repeated :: !Bool
+  , -- | The layout-dependent symbol supplied by SDL, if any.
+    keycode :: !(Maybe SDL.Keycode.SDL_Keycode)
   }
   deriving stock (Eq, Show)
+
+-- | Physical key and repeat flag. Constructing an event by hand supplies no
+-- layout-dependent symbol; SDL events retain it in the @keycode@ field.
+pattern KeyEvent :: Key -> Bool -> KeyEvent
+pattern KeyEvent k isRepeat <- KeyboardAction k isRepeat _ where
+  KeyEvent k isRepeat = KeyboardAction k isRepeat Nothing
+{-# COMPLETE KeyEvent #-}
 
 -- | Which mouse button was involved.
 data MouseButton
@@ -200,6 +210,10 @@ data Event
     WindowEvent WindowId WindowEventType
   | -- | The clipboard changed.
     ClipboardChanged
+  | -- | Camera access was approved.
+    CameraApproved CameraId
+  | -- | Camera access was denied.
+    CameraDenied CameraId
   | -- | A finger touched the screen.
     FingerDown TouchFinger
   | -- | A finger left the screen.
@@ -347,6 +361,8 @@ decodeEvent eventPtr = do
       | ty == eventCode SDL.SDL_EVENT_JOYSTICK_BUTTON_UP -> joystickButtonEvent False
       | ty == eventCode SDL.SDL_EVENT_JOYSTICK_AXIS_MOTION -> joystickAxisEvent
       | ty == eventCode SDL.SDL_EVENT_JOYSTICK_HAT_MOTION -> joystickHatEvent
+      | ty == eventCode SDL.SDL_EVENT_CAMERA_DEVICE_APPROVED -> cameraEvent CameraApproved
+      | ty == eventCode SDL.SDL_EVENT_CAMERA_DEVICE_DENIED -> cameraEvent CameraDenied
       | ty == eventCode SDL.SDL_EVENT_PEN_PROXIMITY_IN -> penMotionEvent PenEntered
       | ty == eventCode SDL.SDL_EVENT_PEN_PROXIMITY_OUT -> penProximityOut
       | ty == eventCode SDL.SDL_EVENT_PEN_DOWN -> penMotionEvent PenDown
@@ -358,10 +374,15 @@ decodeEvent eventPtr = do
       | isWindowType ty -> windowEvent ty
       | otherwise -> pure (Other ty)
  where
+  cameraEvent constructor = do
+    ev <- peek eventPtr
+    let SDL.SDL_CameraDeviceEvent {SDL.which = ident} = getField @"cdevice" ev
+    pure (constructor (CameraId ident))
+
   keyEvent = do
     ev <- peek eventPtr
-    let SDL.SDL_KeyboardEvent {SDL.scancode = code, SDL.repeat = repeated} = getField @"key" ev
-    pure (KeyEvent (Key code) (cbool repeated))
+    let SDL.SDL_KeyboardEvent {SDL.scancode = code, SDL.key = symbol, SDL.repeat = isRepeat} = getField @"key" ev
+    pure (KeyboardAction (Key code) (cbool isRepeat) (Just symbol))
 
   mouseButtonEvent constructor = do
     ev <- peek eventPtr

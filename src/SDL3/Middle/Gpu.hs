@@ -77,8 +77,10 @@ module SDL3.Middle.Gpu
   , createStorageBuffer
   , readStorageBuffer
   , ComputePipeline
+  , ComputeBindings (..)
   , ComputePass
   , createComputePipeline
+  , createComputePipelineWith
   , beginComputePass
   , bindComputePipeline
   , bindComputeStorageBuffers
@@ -928,16 +930,31 @@ waitForGPUIdle (Device device) =
 -- different type rather than another 'ShaderStage'.
 newtype ComputePipeline = ComputePipeline (Ptr SDL.SDL_GPUComputePipeline)
 
+-- | Number of bindings in each SPIR-V descriptor set for a buffer-only
+-- compute pipeline: read-only storage (set 0), read-write storage (set 1),
+-- and uniforms (set 2).
+data ComputeBindings = ComputeBindings
+  { readOnlyStorageBuffers :: !Int
+  , readWriteStorageBuffers :: !Int
+  , computeUniformBuffers :: !Int
+  }
+
 -- | A compute pass in progress.
 newtype ComputePass = ComputePass (Ptr SDL.SDL_GPUComputePass)
 
--- | Create a compute pipeline from SPIR-V.
+-- | Create a compute pipeline with the same number of read-only and
+-- read-write storage bindings and no uniforms. For other layouts, use
+-- 'createComputePipelineWith'.
+createComputePipeline :: Device -> ByteString -> Int -> Int -> IO ComputePipeline
+createComputePipeline device code workgroup storageBuffers =
+  createComputePipelineWith device code workgroup (ComputeBindings storageBuffers storageBuffers 0)
+
+-- | Create a compute pipeline from SPIR-V with explicit buffer counts.
 --
 -- @workgroupSize@ is the number of invocations per workgroup, which has to
--- match @local_size_x@ in the shader. The storage-buffer counts describe the
--- shader's binding layout.
-createComputePipeline :: Device -> ByteString -> Int -> Int -> IO ComputePipeline
-createComputePipeline (Device device) code workgroup storageBuffers =
+-- match @local_size_x@ in the shader. The other two axes have size one.
+createComputePipelineWith :: Device -> ByteString -> Int -> ComputeBindings -> IO ComputePipeline
+createComputePipelineWith (Device device) code workgroup bindings =
   unsafeUseAsCStringLen code \(codePtr, codeLen) ->
     withText "main" \entrypoint ->
       alloca \infoPtr -> do
@@ -949,10 +966,10 @@ createComputePipeline (Device device) code workgroup storageBuffers =
             , SDL.format = SDL.SDL_GPU_SHADERFORMAT_SPIRV
             , SDL.num_samplers = 0
             , SDL.num_readonly_storage_textures = 0
-            , SDL.num_readonly_storage_buffers = fromIntegral storageBuffers
+            , SDL.num_readonly_storage_buffers = fromIntegral bindings.readOnlyStorageBuffers
             , SDL.num_readwrite_storage_textures = 0
-            , SDL.num_readwrite_storage_buffers = fromIntegral storageBuffers
-            , SDL.num_uniform_buffers = 0
+            , SDL.num_readwrite_storage_buffers = fromIntegral bindings.readWriteStorageBuffers
+            , SDL.num_uniform_buffers = fromIntegral bindings.computeUniformBuffers
             , SDL.threadcount_x = fromIntegral workgroup
             , SDL.threadcount_y = 1
             , SDL.threadcount_z = 1
@@ -1080,12 +1097,9 @@ readStorageBuffer (Device device) (Buffer buffer) count =
            in castWord32ToFloat word : go (i + 4)
 
 
--- | Bind storage buffers for the compute pipeline's shader slots.
+-- | Bind read-only storage buffers for the compute pipeline's shader slots.
 --
--- This is a separate step from 'beginComputePass': the pass declares which
--- resources /may/ be written, and this call says which buffer occupies which
--- binding. Skipping it leaves the shader reading an unbound slot, so the
--- dispatch appears to do nothing.
+-- Read-write storage buffers are bound separately by 'beginComputePass'.
 bindComputeStorageBuffers :: ComputePass -> Int -> [Buffer] -> IO ()
 bindComputeStorageBuffers (ComputePass pass) firstSlot buffers =
   allocaArray (max 1 (length buffers)) \arrayPtr -> do
@@ -1195,10 +1209,10 @@ drawPrimitivesInstances :: RenderPass -> Int -> Int -> IO ()
 drawPrimitivesInstances (RenderPass pass) vertexCount instanceCount =
   SDL.drawGPUPrimitivesSafe pass (fromIntegral vertexCount) (fromIntegral instanceCount) 0 0
 
--- | Texture usage flags, for a texture that a compute shader may not write.
+-- | GPU buffer usage flags.
 newtype BufferFlags = BufferFlags SDL.SDL_GPUBufferUsageFlags
 
--- | A buffer readable by compute and graphics stages.
+-- | A buffer readable by compute and graphics stages and writable by compute.
 storageReadFlags :: BufferFlags
 storageReadFlags =
   BufferFlags

@@ -4,6 +4,8 @@
 -- edge with a new speed.
 module Examples.Renderer04Points (example) where
 
+import Control.Monad (replicateM)
+
 import Examples.Common qualified as C
 
 import SDL3.Middle
@@ -14,8 +16,8 @@ windowWidth = 640
 windowHeight = 480
 
 minSpeed, maxSpeed :: Float
-minSpeed = 20
-maxSpeed = 500
+minSpeed = 30
+maxSpeed = 60
 
 numPoints :: Int
 numPoints = 500
@@ -28,39 +30,39 @@ example =
   C.mkExampleWith
     "examples/renderer/points"
     (Size (round windowWidth) (round windowHeight))
-    (\_ -> pure (initial, 0))
+    (\_ -> (,) <$> replicateM numPoints initial <*> Time.ticksMS)
     (\_ st _ -> pure st)
     \env (drifters, lastMs) -> do
       ms <- Time.ticksMS
       let elapsed = fromIntegral (ms - lastMs) / 1000 :: Float
-          moved = map (advance elapsed) drifters
           r = env.renderer
+      moved <- mapM (advance elapsed) drifters
       setDrawColor r (rgb 0 0 0)
       clearWithCurrent r
       setDrawColor r (rgb 255 255 255)
       drawPoints r [(pt.x, pt.y) | Drifter _ pt <- moved]
       pure (moved, ms)
 
--- | The C original seeds positions and speeds with SDL_randf(); a deterministic
--- spread keeps the demo reproducible.
-initial :: [Drifter]
-initial =
-  [ Drifter (speedFor i) (FPoint x y)
-  | i <- [0 .. numPoints - 1]
-  , let x = fromIntegral ((i * 97) `mod` floor windowWidth)
-        y = fromIntegral ((i * 61) `mod` floor windowHeight)
-  ]
+initial :: IO Drifter
+initial = do
+  x <- (* windowWidth) <$> C.randFloat
+  y <- (* windowHeight) <$> C.randFloat
+  speed <- randomSpeed
+  pure (Drifter speed (FPoint x y))
 
-speedFor :: Int -> Float
-speedFor i =
-  minSpeed + fromIntegral ((i * 17) `mod` 100) / 100 * (maxSpeed - minSpeed)
+randomSpeed :: IO Float
+randomSpeed = (\r -> minSpeed + r * (maxSpeed - minSpeed)) <$> C.randFloat
 
--- | Move a point, wrapping it to the opposite edge when it leaves.
-advance :: Float -> Drifter -> Drifter
-advance elapsed (Drifter speed (FPoint px py)) =
-  Drifter speed (FPoint x' y')
+-- | Points that leave either edge are regenerated along one of the other edges.
+advance :: Float -> Drifter -> IO Drifter
+advance elapsed (Drifter speed (FPoint x y))
+  | x' >= windowWidth || y' >= windowHeight = do
+      horizontal <- (== 1) <$> C.randInt 2
+      offset <- C.randFloat
+      newSpeed <- randomSpeed
+      pure (Drifter newSpeed (if horizontal then FPoint (offset * windowWidth) 0 else FPoint 0 (offset * windowHeight)))
+  | otherwise = pure (Drifter speed (FPoint x' y'))
  where
   distance = elapsed * speed
-  wrapped v limit = let v' = v + distance in if v' >= limit then v' - limit else v'
-  x' = wrapped px windowWidth
-  y' = wrapped py windowHeight
+  x' = x + distance
+  y' = y + distance

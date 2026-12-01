@@ -33,10 +33,10 @@ example =
       setRenderScale r 4 4
       drawDebugText r 14 65 "It can be scaled."
       setRenderScale r 1 1
-      drawDebugText r 64 350 "This only does ASCII chars."
+      drawDebugText r 64 350 "This only does ASCII chars. So this laughing emoji won't draw: 🤣"
 
       ms <- Time.ticksMS
-      drawDebugText r 150 400 ("(running for " <> showText (ms `div` 1000) <> " seconds.)")
+      drawDebugText r 136 400 ("(This program has been running for " <> showText (ms `div` 1000) <> " seconds.)")
 
 showText :: Show a => a -> Data.Text.Text
 showText = Data.Text.pack . show

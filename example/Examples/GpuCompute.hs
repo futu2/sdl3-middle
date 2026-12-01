@@ -60,11 +60,10 @@ runCompute = do
   let input = Lazy.toStrict . Builder.toLazyByteString $
         mconcat [Builder.floatLE v | v <- [1.0, 2.0, 3.0, 4.0 :: Float]]
   buffer <- Gpu.createStorageBuffer device (ByteString.length input) input
-  pipeline <- Gpu.createComputePipeline device Shaders.doubleValuesSpirV 64 1
+  pipeline <- Gpu.createComputePipelineWith device Shaders.doubleValuesSpirV 64 (Gpu.ComputeBindings 0 1 0)
   command <- Gpu.acquireCommandBuffer device
   pass <- Gpu.beginComputePass command buffer
   Gpu.bindComputePipeline pass pipeline
-  Gpu.bindComputeStorageBuffers pass 0 [buffer]
   -- One workgroup of 64 threads covers four values.
   Gpu.dispatchCompute pass 1
   Gpu.endComputePass pass

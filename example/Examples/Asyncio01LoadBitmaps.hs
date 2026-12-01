@@ -1,29 +1,27 @@
--- | Generate bitmap pixels on worker threads; only upload on the render thread.
--- The checkout has no image assets, so each worker builds a different checker.
+-- | Load the upstream PNG files on workers; create textures on the render thread.
 module Examples.Asyncio01LoadBitmaps (example) where
 
-import Control.Exception (bracketOnError, evaluate, throwIO)
+import Control.Exception (bracket, throwIO)
 import Data.ByteString qualified as ByteString
-import Data.Text qualified as Text
-import Data.Word (Word8)
+import Data.List (sortOn)
 
 import Examples.Common qualified as C
 import SDL3.Middle
 import SDL3.Middle.Async qualified as Async
 
-images :: [(FRect, (Word8, Word8, Word8))]
+images :: [(FilePath, FRect)]
 images =
-  [ (FRect 116 156 408 167, (55, 155, 225))
-  , (FRect 20 200 96 60, (225, 115, 55))
-  , (FRect 525 180 96 96, (85, 215, 135))
-  , (FRect 288 375 64 64, (195, 95, 215))
+  [ ("sample.png", FRect 116 156 408 167)
+  , ("gamepad_front.png", FRect 20 200 96 60)
+  , ("speaker.png", FRect 525 180 96 96)
+  , ("icon2x.png", FRect 288 375 64 64)
   ]
 
-data Loaded = Loaded !FRect !ByteString.ByteString
+data Loaded = Loaded !Int !FRect !ByteString.ByteString
 
 data State = State
   { pending :: [Async.Job Loaded]
-  , textures :: [(FRect, Texture)]
+  , textures :: [(Int, FRect, Texture)]
   }
 
 example :: C.Example
@@ -39,35 +37,23 @@ example = C.Example
   canvasSize = Size 640 480
   demo loader = C.mkExampleWith title canvasSize
     (\_ -> do
-      jobs <- Async.submitMany loader (map generate images)
+      jobs <- Async.submitMany loader
+        [ Loaded i box <$> (C.assetPath file >>= ByteString.readFile)
+        | (i, (file, box)) <- zip [0 ..] images
+        ]
       pure (State jobs []))
     (\_ state _ -> pure state)
     \env state -> do
       (results, pending') <- Async.pollPending state.pending
       let r = env.renderer
       arrived <- traverse (either throwIO (upload r)) results
-      let textures' = state.textures <> arrived
-      clear r (rgb 18 22 34)
-      mapM_ (\(box, tex) -> drawTextureAt r tex box) textures'
-      setDrawColor r (rgb 255 255 255)
-      drawDebugText r 8 8 ("Loaded " <> Text.pack (show (length textures')) <> " of " <> Text.pack (show (length images)))
+      let textures' = sortOn (\(i, _, _) -> i) (state.textures <> arrived)
+      clear r black
+      mapM_ (\(_, box, tex) -> drawTextureAt r tex box) textures'
       pure (State pending' textures')
 
-generate :: (FRect, (Word8, Word8, Word8)) -> IO Loaded
-generate (box, (r, g, b)) = evaluate (Loaded box pixels)
- where
-  pixels = ByteString.pack
-    [ channel
-    | y <- [0 .. round box.h - 1 :: Int]
-    , x <- [0 .. round box.w - 1 :: Int]
-    , channel <- if even (x `div` 12 + y `div` 12) then [r, g, b, 255] else [28, 42, 64, 255]
-    ]
-
-upload :: Renderer -> Loaded -> IO (FRect, Texture)
-upload renderer (Loaded box pixels) =
-  bracketOnError (createTexture renderer rgba32 TextureStatic (Size w h)) destroyTexture \tex -> do
-    ByteString.useAsCString pixels \ptr -> updateTexture tex (Rect 0 0 w h) ptr (fromIntegral w * 4)
-    pure (box, tex)
- where
-  w = round box.w
-  h = round box.h
+upload :: Renderer -> Loaded -> IO (Int, FRect, Texture)
+upload renderer (Loaded i box pixels) =
+  bracket (loadPngBytes pixels) destroySurface \surface -> do
+    texture <- createTextureFromSurface renderer (surfaceHandle surface)
+    pure (i, box, texture)

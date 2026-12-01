@@ -1,39 +1,27 @@
--- | Port of @examples/misc/03-locale@ from SDL3.
---
--- Lists the user's preferred languages and which one the program would pick.
+-- | Port of SDL's locale example. Display the preference list in SDL's order.
 module Examples.Misc03Locale (example) where
 
-import Data.Text (Text)
+import Control.Monad (forM_)
+import Data.Text qualified as Text
 
 import Examples.Common qualified as C
-
-
 import SDL3.Middle
 
--- | The languages this pretend program ships translations for.
-shipped :: [Text]
-shipped = ["en", "fr", "de", "ja"]
-
 example :: C.Example
-example =
-  C.mkExample
-    "examples/misc/locale"
-    (Size 640 480)
-    (\_ -> pure ())
-    (\_ _ _ -> pure ())
-    \env () -> do
-      let r = env.renderer
-      setDrawColor r (rgb 0 0 0)
-      clearWithCurrent r
-      setDrawColor r (rgb 255 255 255)
-      prefs <- preferredLocales
-      drawDebugText r 8 16 "Preferred languages, most preferred first:"
-      mapM_ (\(i, loc) -> drawDebugText r 16 (fromIntegral (44 + i * 20)) ("  " <> localeTag loc)) (zip [0 :: Int ..] prefs)
-      let chosen = pick prefs
-      drawDebugText r 8 400 ("This program would use: " <> maybe "(none -- falling back to English)" id chosen)
-
--- | The first preference this program has a translation for.
-pick :: [Locale] -> Maybe Text
-pick prefs = case [lang | loc <- prefs, lang <- shipped, matchesLanguage loc lang] of
-  (lang : _) -> Just lang
-  [] -> Nothing
+example = C.mkExample "examples/misc/locale" (Size 640 480)
+  (\_ -> pure ())
+  (\_ _ _ -> pure ())
+  \env () -> do
+    let renderer = env.renderer
+        center y label = drawDebugText renderer ((640 - 8 * fromIntegral (Text.length label)) / 2) y label
+    clear renderer black
+    setDrawColor renderer white
+    preferences <- preferredLocales
+    case preferences of
+      -- The pinned C example uses an uninitialized string in this branch.
+      [] -> center 0 "No preferred locales available."
+      _ -> do
+        center 0 ("Locales, in order of preference (" <> Text.pack (show (length preferences)) <> " total):")
+        forM_ (zip [1 :: Int ..] preferences) \(index, locale) ->
+          center (16 * fromIntegral index)
+            (" - " <> locale.language <> if Text.null locale.country then "" else "_" <> locale.country)

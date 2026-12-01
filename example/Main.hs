@@ -28,6 +28,7 @@ listExamples = do
 
 runExample :: Maybe Int -> [String] -> IO ()
 runExample budget args = case args of
+  ["demo/bytepusher", "--builtin"] -> execute Bytepusher.exampleWithBuiltinRom
   ["demo/bytepusher", rom] -> execute (Bytepusher.exampleWithRom rom)
   [name] | Just ex <- findExample (Text.pack name) -> execute ex
   [name] -> hPutStrLn stderr ("No such example: " <> name) >> invalid
@@ -39,4 +40,4 @@ runExample budget args = case args of
     Just count -> ex.runForFrames count
 
 usage :: String
-usage = "usage: sdl3-middle [--frames N] EXAMPLE [ROM (demo/bytepusher only)]"
+usage = "usage: sdl3-middle [--frames N] EXAMPLE [ROM | --builtin (demo/bytepusher only)]"

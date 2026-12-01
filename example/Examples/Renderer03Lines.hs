@@ -6,10 +6,7 @@ module Examples.Renderer03Lines (example) where
 
 import qualified Examples.Common as C
 
-import Data.Word (Word8)
-
 import SDL3.Middle
-import SDL3.Middle.Time qualified as Time
 
 example :: C.Example
 example =
@@ -36,16 +33,17 @@ example =
 
       -- A fan of spokes whose colours change every frame, which is what
       -- animates this example.
-      ms <- Time.ticksMS
-      let seed = fromIntegral (ms `div` 16) :: Int
-      mapM_ (spoke r seed) [0 .. 359]
+      mapM_ (spoke r) [0 .. 359]
 
-spoke :: Renderer -> Int -> Int -> IO ()
-spoke r seed i = do
+spoke :: Renderer -> Int -> IO ()
+spoke r i = do
   let spokeLength = 30.0
       x = 320.0
       y = 95.0 - spokeLength / 2
       radians = fromIntegral i * (pi / 180)
-      tint k = fromIntegral ((seed * 37 + i * 11 + k * 53) `mod` 256) :: Word8
-  setDrawColor r (rgb (tint 1) (tint 2) (tint 3))
+      tint = fromIntegral <$> C.randInt 256
+  blue <- tint
+  green <- tint
+  red <- tint
+  setDrawColor r (rgb red green blue)
   drawLine r x y (x + cos radians * spokeLength) (y + sin radians * spokeLength)

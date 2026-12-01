@@ -5,12 +5,9 @@
 -- reacting to events. That misses inputs when a frame is slow, but it also
 -- drops stale input, which is what a game usually wants.
 --
--- The C original loads @gamepad_front.png@; the bindings have no image
--- decoder, so this draws the layout with rectangles instead.
 module Examples.Input03GamepadPolling (example) where
 
 import Control.Monad (when)
-import Data.Text qualified as Text
 
 import Examples.Common qualified as C
 
@@ -22,9 +19,9 @@ example =
     [Gamepad]
     "examples/input/gamepad-polling"
     (Size 640 480)
-    (\_ -> pure ())
-    (\_ _ _ -> pure ())
-    \env () -> do
+    (\env -> C.loadExampleTexture env.renderer "gamepad_front.png")
+    (\_ texture _ -> pure texture)
+    \env texture -> do
       let r = env.renderer
       setDrawColor r (rgb 255 255 255)
       clearWithCurrent r
@@ -37,25 +34,11 @@ example =
         ident : _ -> withGamepad ident \pad -> do
           updateGamepads
           name <- gamepadName pad
-          drawDiagram r
+          drawTexture r texture
           drawState r pad
           setDrawColor r (rgb 0 0 255)
           drawDebugText r 180 460 name
-
--- | The controller outline: sticks, d-pad, face buttons and shoulders.
-drawDiagram :: Renderer -> IO ()
-drawDiagram r = do
-  setDrawColor r (rgb 220 220 220)
-  -- body
-  fillRect r (FRect 60 40 520 400)
-  setDrawColor r (rgb 180 180 180)
-  -- sticks and d-pad wells
-  fillRect r (FRect 91 234 63 63)
-  fillRect r (FRect 381 354 63 63)
-  fillRect r (FRect 173 316 32 32)
-  fillRect r (FRect 207 351 32 32)
-  fillRect r (FRect 242 351 32 32)
-  fillRect r (FRect 207 384 32 32)
+      pure texture
 
 -- | Green over pressed buttons, blue for stick deflection and triggers.
 drawState :: Renderer -> Gamepad -> IO ()
@@ -110,6 +93,3 @@ buttonBoxes =
   , (ButtonDPadRight, FRect 242 351 32 32)
   , (ButtonMisc1, FRect 310 286 23 27)
   ]
-
-_unusedText :: Text.Text -> Text.Text
-_unusedText = id

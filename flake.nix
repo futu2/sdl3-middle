@@ -100,7 +100,8 @@
           homepage = "https://github.com/futu2/sdl3-middle";
           bug-reports = "https://github.com/futu2/sdl3-middle/issues";
           license-file = "LICENSE";
-          extra-source-files = ["README.md" "CHANGELOG.md"];
+          extra-source-files = ["README.md" "CHANGELOG.md" "example/shaders/*.comp" "example/shaders/*.vert" "example/assets/README.md" "docs/example-audit.md" "tools/example-audit/run.py" "tools/example-audit/probe.c" "tools/example-audit/png-compat.h"];
+          data-files = ["example/assets/*.png" "example/assets/*.wav" "example/assets/*.pcm" "example/assets/SDL-LICENSE.txt"];
         };
       };
 
@@ -148,7 +149,7 @@
         executable = {
           enable = true;
           source-dirs = "example";
-          dependencies = ["sdl3-middle" "text" "time" "containers" "bytestring"];
+          dependencies = ["sdl3-middle" "sdl3-bindgen-sys" "text" "time" "containers" "bytestring" "directory"];
           default-extensions = [
             "BlockArguments"
             "DerivingStrategies"

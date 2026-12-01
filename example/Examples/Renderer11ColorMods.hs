@@ -5,23 +5,22 @@
 module Examples.Renderer11ColorMods (example) where
 
 import Examples.Common qualified as C
-import Examples.Common (checkerTexture)
+import Examples.Common (sampleTexture)
 
 import SDL3.Middle
 import SDL3.Middle.Time qualified as Time
-
-textureWidth, textureHeight :: Float
-textureWidth = 160
-textureHeight = 120
 
 example :: C.Example
 example =
   C.mkExample
     "examples/renderer/color-mods"
     (Size 640 480)
-    (\env -> checkerTexture (env.renderer) (round textureWidth) (round textureHeight))
+    (\env -> sampleTexture env.renderer)
     (\_ _ _ -> pure ())
     \env texture -> do
+      Size pixelsWide pixelsHigh <- getTextureSize texture
+      let textureWidth = fromIntegral pixelsWide
+          textureHeight = fromIntegral pixelsHigh
       ms <- Time.ticksMS
       let seconds = fromIntegral ms / 1000 :: Double
           wave phase = realToFrac (0.5 + 0.5 * sin (seconds + phase)) :: Float

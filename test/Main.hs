@@ -4,11 +4,15 @@ module Main (main) where
 
 import Control.Concurrent (newEmptyMVar, putMVar, takeMVar)
 import Control.Exception (bracket, finally, try)
+import Control.Monad (replicateM_, zipWithM_)
 import Data.ByteString qualified as Data.ByteString
+import Data.ByteString.Builder qualified as Builder
+import Data.ByteString.Lazy qualified as Lazy
 import Data.Either (isLeft)
 import Data.List (nub)
 import Data.Word (Word8)
 import Data.IORef (IORef, modifyIORef', newIORef, readIORef, writeIORef)
+import Paths_sdl3_middle (getDataFileName)
 import System.Directory qualified as System.Directory
 import System.Environment (lookupEnv, setEnv)
 import System.Exit (exitFailure)
@@ -20,6 +24,7 @@ import SDL3.Middle.Audio qualified as Audio
 import SDL3.Middle.Window qualified as Window
 import SDL3.Middle.Async qualified as Async
 import SDL3.Middle.Gpu qualified as Gpu
+import SDL3.Middle.Gpu.Shaders qualified as Shaders
 import SDL3.Demo.Snake qualified as Snake
 import Foreign.Marshal.Array (withArray)
 import SDL3.Middle.Internal (failWith)
@@ -31,7 +36,8 @@ main = do
   -- where no display exists (CI, Nix builds).
   defaultDriver "SDL_VIDEODRIVER" "offscreen"
   defaultDriver "SDL_AUDIODRIVER" "dummy"
-  counts <- runTestTT tests
+  testGPU <- (== Just "1") <$> lookupEnv "SDL3_MIDDLE_TEST_GPU"
+  counts <- runTestTT (TestList (tests : [orbitShaderTest | testGPU]))
   if errors counts + failures counts == 0 then pure () else exitFailure
 
 defaultDriver :: String -> String -> IO ()
@@ -130,6 +136,17 @@ surfaceTests =
         withSdl [Video] $
           withSurface (Size 40 30) rgba8888 \surface ->
             assertEqual "size" (Size 40 30) (surfaceSize surface)
+    , "disk and memory PNG loaders decode the same pixels" ~: do
+        path <- getDataFileName "example/assets/icon2x.png"
+        bytes <- Data.ByteString.readFile path
+        bracket (loadPng path) destroySurface \disk ->
+          bracket (loadPngBytes bytes) destroySurface \memory -> do
+            assertEqual "decoded dimensions" (surfaceSize disk) (surfaceSize memory)
+            expected <- readSurfacePixel disk (8, 8)
+            readSurfacePixel memory (8, 8) >>= assertEqual "decoded pixel" expected
+    , "invalid PNG input reports an SDL error" ~: do
+        decoded <- try (bracket (loadPngBytes "not a PNG") destroySurface (const (pure ()))) :: IO (Either SdlException ())
+        assertBool "invalid image rejected" (isLeft decoded)
     , "a surface reports its format" ~:
         withSdl [Video] $
           withSurface (Size 8 8) rgba8888 \surface ->
@@ -345,7 +362,7 @@ localeTests =
         assertBool "de does not match fr" (not (matchesLanguage (Locale "de" "") "fr"))
     ]
 
--- | Power readings vary by machine; only the classification is testable.
+-- | Power readings vary by machine, but must be in the advertised units.
 powerTests :: Test
 powerTests =
   TestList
@@ -363,6 +380,12 @@ powerTests =
         assertBool "charging" (isCharging (PowerInfo PowerCharging Nothing Nothing))
     , "a charged machine is not charging" ~:
         assertBool "charged" (not (isCharging (PowerInfo PowerCharged Nothing Nothing)))
+    , "live battery readings use percentages and seconds" ~: do
+        info <- powerInfo
+        assertBool ("battery percentage outside 0-100: " <> show info) $
+          all (\percent -> percent >= 0 && percent <= 100) info.level
+        assertBool ("negative battery runtime: " <> show info) $
+          all (>= 0) info.secondsLeft
     ]
 
 -- | Clipboard state depends on the environment, so these check that the
@@ -575,6 +598,21 @@ audioTests =
             queuedSamples stream >>= assertEqual "nothing from ragged input" 0
             queuePlanarSamples stream [[0, 0.5], [1, -1]]
             queuedSamples stream >>= assertEqual "two frames of stereo floats" 16
+    , "encoded signed PCM is queued and can be discarded" ~:
+        withSdl [Audio] $
+          withPlaybackStream defaultSpec {Audio.format = S8} \stream -> do
+            queueAudioBytes stream (Data.ByteString.pack [0, 127, 128, 255])
+            queuedSamples stream >>= assertEqual "four 8-bit samples" 4
+            clearStream stream
+            queuedSamples stream >>= assertEqual "empty queue" 0
+    , "encoded planar audio supports a silent plane" ~:
+        withSdl [Audio] $
+          withPlaybackStream defaultSpec {channels = 2, Audio.format = U8} \stream -> do
+            let pcm = Data.ByteString.pack [127, 128, 129]
+            result <- try (queuePlanarBytes stream 4 [Just pcm, Nothing]) :: IO (Either SdlException ())
+            assertBool "bad plane size rejected" (isLeft result)
+            queuePlanarBytes stream 3 [Just pcm, Nothing]
+            queuedSamples stream >>= assertEqual "three frames of stereo PCM" 6
     , "framesToQueue never refills a full queue" ~:
         withSdl [Audio] $
           withPlaybackStream defaultSpec \stream -> do
@@ -728,6 +766,39 @@ gpuTests =
 
   -- Unused helper kept out of the way of the view pattern.
   _unused = multiply
+
+-- | Opt-in: being able to render via SDL's offscreen driver does not mean
+-- the machine has a usable Vulkan device.
+orbitShaderTest :: Test
+orbitShaderTest = "orbital compute updates positions and velocities" ~:
+  withSdl [Video] $ Gpu.withDevice \device -> do
+    let radius = 300
+        speed = sqrt (360000 / radius)
+        seed = [radius, 0, 0, 0, 0, 0, speed, 0]
+        unused = [400, 0, 0, 0, 0, 0, 30, 0]
+        pack = Lazy.toStrict . Builder.toLazyByteString . foldMap Builder.floatLE
+        input = pack (seed <> unused)
+    buffer <- Gpu.createStorageBuffer device (Data.ByteString.length input) input
+    pipeline <- Gpu.createComputePipelineWith device Shaders.orbitComputeSpirV 64 (Gpu.ComputeBindings 0 1 1)
+    let advance = do
+          command <- Gpu.acquireCommandBuffer device
+          -- A simulated half-second and one active asteroid.
+          Gpu.pushComputeUniforms command 0 (pack [2, 1, 0.25, 0])
+          pass <- Gpu.beginComputePass command buffer
+          Gpu.bindComputePipeline pass pipeline
+          Gpu.dispatchCompute pass 1
+          Gpu.endComputePass pass
+          Gpu.submitCommandBuffer command
+    advance
+    actual <- Gpu.readStorageBuffer device buffer 16
+    let expected = [299, 0, speed / 2, 0, -2, 0, speed, 0]
+    assertEqual "body length" 16 (length actual)
+    zipWithM_ (\a e -> assertBool (show a <> " should be near " <> show e) (abs (a - e) < 1e-4)) (take 8 actual) expected
+    assertEqual "shader leaves inactive asteroids alone" unused (drop 8 actual)
+    replicateM_ 108 advance
+    final <- Gpu.readStorageBuffer device buffer 3
+    assertBool ("body returns near its initial position: " <> show final) $
+      sqrt (sum (zipWith (\a b -> (a - b) * (a - b)) final [radius, 0, 0])) < 10
 
 -- | The snake's rules, now that they are pure.
 --

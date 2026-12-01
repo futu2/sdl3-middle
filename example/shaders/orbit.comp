@@ -1,0 +1,33 @@
+#version 450
+layout(local_size_x = 64) in;
+
+struct Asteroid {
+    vec4 pos;
+    vec4 vel;
+};
+layout(std430, set = 1, binding = 0) buffer Bodies {
+    Asteroid asteroids[];
+};
+layout(std140, set = 2, binding = 0) uniform Simulation {
+    float timescale;
+    float asteroidCount;
+    float deltaTime;
+};
+
+void main() {
+    uint i = gl_GlobalInvocationID.x;
+    if (i >= uint(asteroidCount)) {
+        return;
+    }
+
+    vec3 pos = asteroids[i].pos.xyz;
+    vec3 vel = asteroids[i].vel.xyz;
+    float r2 = max(dot(pos, pos), 0.001);
+    vec3 acceleration = -360000.0 * pos / (r2 * sqrt(r2));
+    float dt = timescale * deltaTime;
+    // Kick, then drift with the new velocity (semi-implicit Euler).
+    vel += acceleration * dt;
+    pos += vel * dt;
+    asteroids[i].vel.xyz = vel;
+    asteroids[i].pos.xyz = pos;
+}

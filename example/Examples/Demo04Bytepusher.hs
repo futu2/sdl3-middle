@@ -1,19 +1,23 @@
--- | Port of the SDL BytePusher demo. Pass a ROM as the second argument to
--- @sdl3-middle demo/bytepusher@. Without a ROM, only the help screen is shown.
-module Examples.Demo04Bytepusher (example, exampleWithRom) where
+-- | Port of the SDL BytePusher VM. By default it starts on the upstream
+-- help screen. A ROM can be passed on the command line or dropped in the window.
+module Examples.Demo04Bytepusher (example, exampleWithRom, exampleWithBuiltinRom) where
 
+import Control.Exception (IOException, try)
 import Control.Monad (replicateM_, when)
 import Data.Bits (clearBit, setBit, shiftL, shiftR, (.|.))
 import Data.ByteString qualified as ByteString
+import Data.Text (Text)
+import Data.Text qualified as Text
 import Data.Word (Word8, Word16, Word32, Word64)
 import Foreign.ForeignPtr (ForeignPtr, mallocForeignPtrBytes, withForeignPtr)
 import Foreign.Marshal.Utils (copyBytes, fillBytes)
-import Foreign.Ptr (Ptr, castPtr)
+import Foreign.Ptr (Ptr, castPtr, plusPtr)
 import Foreign.Storable (peekElemOff, pokeElemOff)
 import System.IO (IOMode (ReadMode), withBinaryFile)
 
 import Examples.Common qualified as C
 import SDL3.Middle
+import SDL3.Sys.Keycode qualified as SDL
 
 screenSide, ramSize, samplesPerFrame :: Int
 screenSide = 256
@@ -24,9 +28,6 @@ nsPerSecond, framesPerSecond :: Word64
 nsPerSecond = 1_000_000_000
 framesPerSecond = 60
 
-sampleSpec :: Spec
-sampleSpec = defaultSpec {frequency = samplesPerFrame * fromIntegral framesPerSecond}
-
 data Machine = Machine
   { ram :: !(ForeignPtr Word8)
   , pixels :: !(ForeignPtr Word32)
@@ -35,64 +36,142 @@ data Machine = Machine
   , keys :: !Word16
   , accumulator :: !Word64
   , lastTick :: !Word64
+  , showHelp :: !Bool
+  , positional :: !Bool
+  , message :: !Text
+  , statusTicks :: !Int
   }
 
-example :: C.Example
-example = build Nothing
+example, exampleWithBuiltinRom :: C.Example
+example = build pure
+exampleWithBuiltinRom = build (installRom "built-in animation" (pure builtinRom))
 
 exampleWithRom :: FilePath -> C.Example
-exampleWithRom = build . Just
+exampleWithRom path = build (loadRom (Text.pack path))
 
-build :: Maybe FilePath -> C.Example
-build rom = C.mkExampleIn subsystems "examples/demo/bytepusher" (Size 512 512)
-  (\env -> traverse (loadMachine env.renderer) rom)
-  (\_ state event -> pure (fmap (handleEvent event) state))
-  \env -> \case
-    Nothing -> do
-      clear env.renderer (rgb 18 22 34)
-      setDrawColor env.renderer (rgb 255 255 255)
-      drawDebugText env.renderer 16 16 "BytePusher: no ROM loaded."
-      drawDebugText env.renderer 16 40 "sdl3-middle demo/bytepusher path.bp"
-      pure Nothing
-    Just vm -> Just <$> drawFrame env.renderer vm
+build :: (Machine -> IO Machine) -> C.Example
+build load = C.mkExampleIn [Audio] "SDL 3 BytePusher" (Size 512 512)
+  (\env -> loadMachine env >>= load)
+  (\_ -> flip handleEvent)
+  (\env -> drawFrame env.renderer)
+
+loadRom :: Text -> Machine -> IO Machine
+loadRom path = installRom name $ withBinaryFile (Text.unpack path) ReadMode (`ByteString.hGet` ramSize)
  where
-  subsystems = maybe [] (const [Audio]) rom
+  name = Text.takeWhileEnd (\c -> c /= '/' && c /= '\\') path
 
-loadMachine :: Renderer -> FilePath -> IO Machine
-loadMachine renderer path = do
-  rom <- withBinaryFile path ReadMode (\file -> ByteString.hGet file (ramSize + 1))
-  when (ByteString.null rom || ByteString.length rom > ramSize) $
-    ioError (userError "BytePusher ROM must contain between 1 byte and 16 MiB")
-  -- An instruction may start at the last byte of the 24-bit address space.
-  -- The eight padding bytes cover its operands without wrapping them.
-  ram <- mallocForeignPtrBytes (ramSize + 8)
-  withForeignPtr ram \memory -> do
-    fillBytes memory 0 (ramSize + 8)
-    ByteString.useAsCStringLen rom \(source, bytes) -> copyBytes memory (castPtr source) bytes
+installRom :: Text -> IO ByteString.ByteString -> Machine -> IO Machine
+installRom name readRom vm = withForeignPtr vm.ram \memory -> do
+  fillBytes memory 0 ramSize
+  result <- try @IOException readRom
+  case result of
+    Left _ -> pure (status ("load failed: " <> name) vm {showHelp = True})
+    Right rom -> do
+      ByteString.useAsCStringLen rom \(source, bytes) -> copyBytes memory (castPtr source) bytes
+      clearStream vm.audio
+      pure (status ("loaded " <> name) vm {showHelp = False})
+
+status :: Text -> Machine -> Machine
+status msg vm = vm {message = Text.take 31 msg, statusTicks = 3 * fromIntegral framesPerSecond}
+
+-- | A silent animation stored as an ordinary ROM image. Page zero holds the
+-- bytecode; subsequent pages hold a sequence of expanding diamond patterns.
+-- The VM selects the video page and rewrites the entry point for the next
+-- frame before looping on a no-op for its remaining instructions.
+builtinRom :: ByteString.ByteString
+builtinRom = ByteString.concat (programPage : map image [0 .. phases - 1])
+ where
+  phases = length colors
+  ticksPerImage = 3
+  pageSize = screenSide * screenSide
+  -- The eight-byte header holds the keys, entry address, video page and
+  -- audio bank. The bank after the last image is zero-filled by the loader.
+  pageTable = 8
+  header = [0, 0] <> address24 (entry 0) <> [1, fromIntegral (phases + 1), 0]
+  pageNumbers = [1 .. fromIntegral phases]
+  idle = pageTable + phases
+  instructionSize = 9
+  tickSize = 4 * instructionSize + 3
+  entry tick = idle + instructionSize + tick * tickSize
+  ticks = phases * ticksPerImage
+  program = header <> pageNumbers <> instruction 0 0 idle <> concatMap advance [0 .. ticks - 1]
+  programPage = ByteString.pack program <> ByteString.replicate (pageSize - length program) 0
+
+  advance tick =
+    instruction (pageTable + tick `div` ticksPerImage) 5 (at 1)
+    <> instruction nextAddress 2 (at 2)
+    <> instruction (nextAddress + 1) 3 (at 3)
+    <> instruction (nextAddress + 2) 4 idle
+    <> address24 (entry ((tick + 1) `mod` ticks))
+   where
+    at i = entry tick + i * instructionSize
+    nextAddress = at 4
+
+  instruction source destination next = address24 source <> address24 destination <> address24 next
+  address24 :: Int -> [Word8]
+  address24 address = map (fromIntegral . shiftR address) [16, 8, 0]
+
+  image phase = fst (ByteString.unfoldrN pageSize pixel 0)
+   where
+    pixel i =
+      let (y, x) = i `divMod` screenSide
+          center = screenSide `div` 2
+          radius = abs (x - center) + abs (y - center)
+          band = (radius `div` 2 - phase) `mod` phases
+      in Just (colors !! band, i + 1)
+  colors = [1, 2, 3, 4, 5, 11, 17, 23, 29, 34, 33, 32, 26, 20, 14, 8]
+
+loadMachine :: AppEnv -> IO Machine
+loadMachine env = do
   let side = fromIntegral screenSide
-  screen <- createTexture renderer rgba8888 TextureStreaming (Size side side)
+      dims = Size side side
+  bounds <- try @IOException (primaryDisplay >>= displayUsableBounds)
+  let zoom = either (const 2) (\(Rect x y w h) -> max 1 (min (w - x) (h - y) * 2 `div` 3 `div` side)) bounds
+  resizeWindow env.window (Size (side * zoom) (side * zoom))
+  setIntegerLogicalSize env.renderer dims
+  -- An instruction at the last address still has eight bytes of operands.
+  ram <- mallocForeignPtrBytes (ramSize + 8)
+  withForeignPtr ram \memory -> fillBytes memory 0 (ramSize + 8)
+  screen <- createTexture env.renderer rgba8888 TextureStreaming dims
+  setTextureNearest screen
   pixels <- mallocForeignPtrBytes (screenSide * screenSide * 4)
-  audio <- openPlaybackStream sampleSpec
+  audio <- openPlaybackStream defaultSpec {frequency = samplesPerFrame * fromIntegral framesPerSecond, format = S8}
   setStreamGain audio 0.1
   resumeStream audio
+  driver <- rendererName env.renderer
   lastTick <- ticksNS
-  pure (Machine ram pixels screen audio 0 nsPerSecond lastTick)
+  pure (status ("renderer: " <> driver) (Machine ram pixels screen audio 0 nsPerSecond lastTick True False "" 0))
 
 drawFrame :: Renderer -> Machine -> IO Machine
 drawFrame renderer vm = do
   stamp <- ticksNS
-  -- Keep the remainder, but discard old whole frames after a long pause.
-  let elapsed = min (nsPerSecond `div` 10) (stamp - vm.lastTick)
-      (due, remainder) = (vm.accumulator + elapsed * framesPerSecond) `divMod` nsPerSecond
-  when (due /= 0) $
-    withForeignPtr vm.ram \memory -> do
-      replicateM_ (fromIntegral (min 5 due)) do
-        executeFrame memory vm.keys
-        queueAudio vm.audio memory
-      publishScreen vm memory
-  clear renderer black
-  drawTexture renderer vm.screen
-  pure vm {accumulator = remainder, lastTick = stamp}
+  let (due, remainder) = (vm.accumulator + (stamp - vm.lastTick) * framesPerSecond) `divMod` nsPerSecond
+  when (due /= 0) $ withForeignPtr vm.ram \memory -> do
+    if due >= 5
+      then do
+        clearStream vm.audio
+        replicateM_ (fromIntegral (due - 1)) (executeFrame memory vm.keys)
+        runWithAudio memory
+      else replicateM_ (fromIntegral due) (runWithAudio memory)
+    publishScreen vm memory
+  clearWithCurrent renderer
+  if vm.showHelp
+    then do
+      label 4 4 "Drop a BytePusher file in this"
+      label 8 12 "window to load and run it!"
+      label 4 28 "Press ENTER to switch between"
+      label 8 36 "positional and symbolic input."
+    else drawTexture renderer vm.screen
+  when (vm.statusTicks > 0) $ label 4 244 vm.message
+  pure vm {accumulator = remainder, lastTick = stamp, statusTicks = max 0 (vm.statusTicks - fromEnum (due /= 0))}
+ where
+  runWithAudio memory = executeFrame memory vm.keys >> queueAudio vm.audio memory
+  label x y text = do
+    setDrawColor renderer black
+    drawDebugText renderer (x + 1) (y + 1) text
+    setDrawColor renderer white
+    drawDebugText renderer x y text
+    setDrawColor renderer black
 
 executeFrame :: Ptr Word8 -> Word16 -> IO ()
 executeFrame memory keys = do
@@ -118,16 +197,11 @@ read24 memory address = do
 
 queueAudio :: Stream -> Ptr Word8 -> IO ()
 queueAudio stream memory = do
-  freeFrames <- framesToQueue stream sampleSpec (5 * samplesPerFrame)
-  when (freeFrames >= samplesPerFrame) do
-    high <- fromIntegral <$> peekElemOff memory 6
-    low <- fromIntegral <$> peekElemOff memory 7
-    let offset = (high `shiftL` 16) .|. (low `shiftL` 8)
-    samples <- traverse (fmap normalized . peekElemOff memory) [offset .. offset + samplesPerFrame - 1]
-    queueSamples stream samples
- where
-  normalized byte = fromIntegral (if n < 128 then n else n - 256) / 128
-   where n = fromIntegral byte :: Int
+  high <- fromIntegral <$> peekElemOff memory 6
+  low <- fromIntegral <$> peekElemOff memory 7
+  let offset = (high `shiftL` 16) .|. (low `shiftL` 8)
+  pcm <- ByteString.packCStringLen (castPtr (memory `plusPtr` offset), samplesPerFrame)
+  queueAudioBytes stream pcm
 
 publishScreen :: Machine -> Ptr Word8 -> IO ()
 publishScreen vm memory = do
@@ -147,14 +221,23 @@ publishScreen vm memory = do
     g = (i `div` 6 `mod` 6) * 51
     b = (i `mod` 6) * 51
 
-handleEvent :: Event -> Machine -> Machine
+handleEvent :: Event -> Machine -> IO Machine
 handleEvent event vm = case event of
-  KeyDown k -> update setBit k.key
-  KeyUp k -> update clearBit k.key
-  WindowEvent _ WindowFocusLost -> vm {keys = 0}
-  _ -> vm
+  DropReceived _ (DropFile file) -> loadRom file vm
+  KeyDown k | k.keycode == Just (SDL.SDL_Keycode (fromIntegral SDL.sDLK_RETURN)) ->
+    pure (status (if vm.positional then "switched to symbolic input" else "switched to positional input")
+      vm {keys = 0, positional = not vm.positional})
+  KeyDown k -> pure (update setBit k)
+  KeyUp k -> pure (update clearBit k)
+  _ -> pure vm
  where
-  update bitOn key = case lookup key (zip keyOrder [0 ..]) of
+  update bitOn k = case button of
     Just n -> vm {keys = bitOn vm.keys n}
     Nothing -> vm
-  keyOrder = [Key0, Key1, Key2, Key3, Key4, Key5, Key6, Key7, Key8, Key9, KeyA, KeyB, KeyC, KeyD, KeyE, KeyF]
+   where
+    button
+      | vm.positional = lookup k.key (zip [KeyX, Key1, Key2, Key3, KeyQ, KeyW, KeyE, KeyA, KeyS, KeyD, KeyZ, KeyC, Key4, KeyR, KeyF, KeyV] [0 ..])
+      | otherwise = do
+          SDL.SDL_Keycode symbol <- k.keycode
+          lookup (fromIntegral symbol) (zip ([SDL.sDLK_0 .. SDL.sDLK_9] <> [SDL.sDLK_A .. SDL.sDLK_F]) [0 ..]
+            <> zip (SDL.sDLK_KP_0 : [SDL.sDLK_KP_1 .. SDL.sDLK_KP_9]) [0 ..])

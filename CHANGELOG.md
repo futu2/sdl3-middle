@@ -4,21 +4,30 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to the [Haskell Package Versioning Policy](https://pvp.haskell.org).
 
+## Unreleased
+
 ### Added
 
 - Run any example with `--frames N` to stop after a fixed number of frames.
-- BytePusher accepts a `.bp` ROM path on the command line.
+- BytePusher accepts dropped ROMs or a command-line path, and provides an
+  optional local animation with `--builtin`.
 
 ### Fixed
 
-- BytePusher now runs on mutable RAM, displays the palette correctly, and
-  idles when no ROM is loaded.
-- The bitmap example uploads generated pixels once per worker. Scoped async
-  loaders cancel their workers, not a separate waiting thread.
-- Fixed audio buffer leaks and rejected mismatched planar lengths. The playback
-  examples refill to a target depth instead of letting queues grow indefinitely.
+- BytePusher now runs on mutable RAM and displays the palette correctly.
+- Restore upstream PNG, WAV and planar PCM assets. Async workers load the
+  PNG files, and the renderer uploads each decoded texture once.
+- Queue the official audio example data and mix both WAV streams on the same
+  logical device. Reject invalid planar buffer sizes.
 - Fixed degenerate affine faces, the orbital texture's row stride, and
   `gpu-info`'s missing swapchain setup.
+- Fixed the orbital demo's compute bindings so asteroids move; their speed
+  follows elapsed time and can be adjusted with Left/Right.
+- Fixed swapped battery percentage and runtime readings. `misc/power` now
+  uses SDL's upstream battery bar, colors, and unsmoothed runtime estimate.
+- Fix dialog parent argument order, filter lifetime and error decoding.
+- Free SDL-owned camera and locale enumeration data.
+- Restore the upstream camera flow, pen render target and renderer demo logic.
 - Bounded app runs now preserve state and honor quit requests just like the
   regular application loop.
 

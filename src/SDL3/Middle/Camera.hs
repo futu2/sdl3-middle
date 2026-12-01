@@ -51,7 +51,7 @@ import Control.Exception (bracket)
 import Data.Text (Text)
 import Foreign.Marshal.Alloc (alloca)
 import Foreign.Marshal.Array (peekArray)
-import Foreign.Ptr (Ptr, nullPtr)
+import Foreign.Ptr (Ptr, castPtr, nullPtr)
 import Foreign.Storable (peek, poke)
 import GHC.Records (getField)
 
@@ -61,6 +61,7 @@ import SDL3.Middle.Internal (check, checkPtr, constPtr, peekTextConst)
 import SDL3.Middle.Surface (Surface, SurfaceHandle, adoptSurface, surfaceHandle)
 import SDL3.Sys.Camera qualified as SDL
 import SDL3.Sys.Pixels qualified as SDL.Pixels
+import SDL3.Sys.Stdinc qualified as SDL.Stdinc
 
 -- | The raw SDL camera type.
 type CameraHandle = Ptr SDL.SDL_Camera
@@ -83,12 +84,9 @@ newtype CameraId = CameraId SDL.SDL_CameraID
 cameras :: IO [CameraId]
 cameras =
   alloca \countPtr -> do
-    ptr <- SDL.getCamerasSafe countPtr
-    if ptr == nullPtr
-      then pure []
-      else do
-        count <- peek countPtr
-        map CameraId <$> peekArray (max 0 (fromIntegral count)) ptr
+    bracket (SDL.getCamerasSafe countPtr >>= checkPtr "SDL_GetCameras") (SDL.Stdinc.free . castPtr) \ptr -> do
+      count <- peek countPtr
+      map CameraId <$> peekArray (max 0 (fromIntegral count)) ptr
 
 -- | The device's name.
 cameraName :: Camera -> IO Text

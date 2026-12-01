@@ -6,7 +6,7 @@
 module Examples.Renderer10Geometry (example) where
 
 import Examples.Common qualified as C
-import Examples.Common (checkerTexture, rgbF)
+import Examples.Common (sampleTexture, rgbF)
 
 import SDL3.Middle
 import SDL3.Middle.Time qualified as Time
@@ -16,7 +16,7 @@ example =
   C.mkExample
     "examples/renderer/geometry"
     (Size 640 480)
-    (\env -> checkerTexture (env.renderer) 160 120)
+    (\env -> sampleTexture env.renderer)
     (\_ _ _ -> pure ())
     \env texture -> do
       ms <- Time.ticksMS

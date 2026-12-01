@@ -5,7 +5,7 @@
 module Examples.Renderer14Viewport (example) where
 
 import Examples.Common qualified as C
-import Examples.Common (checkerTexture)
+import Examples.Common (sampleTexture)
 
 import SDL3.Middle
 
@@ -14,27 +14,29 @@ example =
   C.mkExample
     "examples/renderer/viewport"
     (Size 640 480)
-    (\env -> checkerTexture (env.renderer) 160 120)
+    (\env -> sampleTexture env.renderer)
     (\_ _ _ -> pure ())
     \env texture -> do
+      Size w h <- getTextureSize texture
       let r = env.renderer
+          box = FRect 0 0 (fromIntegral w) (fromIntegral h)
       setDrawColor r (rgb 0 0 0)
       clearWithCurrent r
 
       -- The whole window, origin at the top left.
       setViewport r Nothing
-      drawTexture r texture
+      drawTextureAt r texture box
 
       -- Bottom-right quarter.
       setViewport r (Just (Rect 320 240 320 240))
-      drawTexture r texture
+      drawTextureAt r texture box
 
       -- Bottom-left 20%, which clips the texture's width.
       setViewport r (Just (Rect 0 384 128 96))
-      drawTexture r texture
+      drawTextureAt r texture box
 
       -- A viewport starting inside the window: drawing above it is clipped.
       setViewport r (Just (Rect 100 200 640 480))
-      drawTextureAt r texture (FRect 0 (-50) 160 120)
+      drawTextureAt r texture (FRect 0 (-50) (fromIntegral w) (fromIntegral h))
 
       disableViewport r

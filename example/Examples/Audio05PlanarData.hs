@@ -1,51 +1,50 @@
--- | Port of @examples/audio/05-planar-data@ from SDL3.
---
--- Planar audio keeps each channel in its own run of samples instead of
--- interleaving them. It is the layout synthesis code usually produces, and
--- SDL converts it on the way to the device with 'queuePlanarSamples'.
+-- | Port of SDL's planar data example. Each button plays a short clip on its
+-- corresponding channel with a silent plane for the other channel.
 module Examples.Audio05PlanarData (example) where
 
-import Data.IORef (IORef, newIORef, readIORef, writeIORef)
+import Data.ByteString qualified as ByteString
+import Data.Text qualified as Text
 
 import Examples.Common qualified as C
-import Examples.Common ()
-
 import SDL3.Middle
 
-sampleSpec :: Spec
-sampleSpec = defaultSpec {frequency = 8000, channels = 2}
+leftButton, rightButton :: FRect
+leftButton = FRect 100 170 100 100
+rightButton = FRect 440 170 100 100
 
-data State = State
-  { stream :: !Stream
-  , phase :: IORef Int
-  }
+data Side = OnLeft | OnRight deriving stock (Eq)
 
 example :: C.Example
-example =
-  C.mkExampleIn
-    [Audio]
-    "examples/audio/planar-data"
-    (Size 640 480)
-    (\_ -> do
-      stream <- openPlaybackStream sampleSpec
-      resumeStream stream
-      phase <- newIORef 0
-      pure (State stream phase))
-    (\_ state _ -> pure state)
-    \env state -> do
-      count <- framesToQueue state.stream sampleSpec 512
-      start <- readIORef state.phase
-      let rate = sampleSpec.frequency
-          samples frequency =
-            [ sin (2 * pi * frequency * fromIntegral (i `mod` rate) / fromIntegral rate) * 0.3
-            | i <- [start .. start + count - 1]
-            ]
-      queuePlanarSamples state.stream [samples 440, samples 660]
-      writeIORef state.phase ((start + count) `mod` rate)
-      let r = env.renderer
-      setDrawColor r (rgb 18 22 34)
-      clearWithCurrent r
-      setDrawColor r (rgb 240 180 60)
-      drawDebugText r 16 16 "Planar stereo: two channels, two frequencies."
-      drawDebugText r 16 40 "440 Hz left, 660 Hz right."
-      pure state
+example = C.mkExampleIn [Audio] "examples/audio/planar-data" (Size 640 480)
+  (\_ -> do
+    left <- C.assetPath "planar-left.pcm" >>= ByteString.readFile
+    right <- C.assetPath "planar-right.pcm" >>= ByteString.readFile
+    stream <- openPlaybackStream defaultSpec {frequency = 4000, channels = 2, format = U8}
+    resumeStream stream
+    pure (stream, left, right, Nothing))
+  (\env state@(stream, left, right, playing) event -> case event of
+    MouseButtonDown _ p | playing == Nothing -> do
+      local <- windowToRenderPoint env.renderer p
+      chosen <- if pointInFRect leftButton local
+        then queuePlanarBytes stream (ByteString.length left) [Just left, Nothing] >> pure (Just OnLeft)
+        else if pointInFRect rightButton local
+          then queuePlanarBytes stream (ByteString.length right) [Nothing, Just right] >> pure (Just OnRight)
+          else pure Nothing
+      case chosen of
+        Just _ -> flushStream stream
+        Nothing -> pure ()
+      pure (stream, left, right, chosen)
+    _ -> pure state)
+  \env (stream, left, right, playing) -> do
+    remaining <- queuedSamples stream
+    let active = if remaining == 0 then Nothing else playing
+        renderer = env.renderer
+        button bounds label side = do
+          setDrawColor renderer (if active == Just side then rgb 0 255 0 else rgb 0 0 255)
+          fillRect renderer bounds
+          setDrawColor renderer white
+          drawDebugText renderer (bounds.x + (bounds.w - 8 * fromIntegral (Text.length label)) / 2) (bounds.y + (bounds.h - 8) / 2) label
+    clear renderer black
+    button leftButton "LEFT" OnLeft
+    button rightButton "RIGHT" OnRight
+    pure (stream, left, right, active)

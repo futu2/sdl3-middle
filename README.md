@@ -218,7 +218,8 @@ runs on another thread — so this module offers both shapes:
 -- modal dialog.
 result <- openFile Nothing [extensionFilter "Images" ["png", "jpg"]]
 case result of
-  Chosen paths -> load (head paths)
+  Chosen (path : _) -> load path
+  Chosen []    -> pure ()
   Cancelled    -> pure ()
   DialogFailed reason -> report reason
 
@@ -226,16 +227,10 @@ case result of
 openFileAsync Nothing [] \result -> handle result
 ```
 
-Wrapping the callback correctly took three things that are easy to get wrong,
-and are worth knowing about if you extend this module:
-
-* SDL's callback is a `FunPtr`, so it must stay reachable until SDL invokes it.
-  The blocking form frees it with `bracket`; the async form hands ownership to
-  a worker thread that frees it after the answer arrives.
-* The filter struct holds `char *` pointers, so the strings have to outlive the
-  call. They are marshalled inside the `withText` scopes that enclose it.
-* SDL answers with a NULL-terminated array of C strings, not a count, so the
-  reader walks it until the terminator.
+SDL passes a null pointer on error and an empty list on cancellation. The
+wrapper copies results and keeps filters alive until SDL answers. Use the
+asynchronous API when the backend requires polling SDL events (for example,
+XDG portals on Linux), and keep the parent window alive until it answers.
 
 
 ## Audio
@@ -348,17 +343,18 @@ so `vec3` and `vec4` fields are 16-byte aligned. `Mat4`, `identity4`,
 `perspective4`, `lookAt4` and `mulMat4` are there for the usual camera maths;
 `Mat4` is column-major, which is what GLSL's `mat4` is.
 
-### Compute needs three calls, not two
+### Compute buffer bindings
 
-A compute pass declares which resources may be written, and then a separate
-call says which buffer occupies which binding. Skipping the second leaves the
-shader reading an unbound slot:
+Declare the shader's read-only, read-write, and uniform buffer counts in
+`ComputeBindings`. Bind read-write storage when beginning the pass. Use
+`bindComputeStorageBuffers` separately only for read-only buffers. For
+example, a shader with one read-write buffer and no uniforms uses:
 
 ```haskell
+pipeline <- createComputePipelineWith device spirv 64 (ComputeBindings 0 1 0)
 pass <- beginComputePass command buffer
 bindComputePipeline pass pipeline
-bindComputeStorageBuffers pass 0 [buffer]   -- easy to forget, silent if missing
-dispatchCompute pass (count `div` 64 + 1)
+dispatchCompute pass ((count + 63) `div` 64)
 endComputePass pass
 ```
 
@@ -539,9 +535,10 @@ What the loop gives you, without the boilerplate:
 
 ## Ported SDL3 examples
 
-SDL ships 40 examples, and all 40 are ported as modules under
-`example/Examples/`, alongside seven diagnostics of this library's own. All 47
-share one executable:
+This executable has 40 counterparts to a pinned SDL source tree and seven
+local diagnostics. Not all counterparts are exact ports. See the
+[example audit](docs/example-audit.md) for side-by-side test results, known
+behavioral differences, and hardware/backend limits. All 47 share one executable:
 
 ```sh
 nix run .#sdl3-middle                # list what is available
@@ -579,7 +576,7 @@ The ported set:
 | **misc** | |
 | `misc/power` | battery state and charge |
 | `misc/clipboard` | reading and writing the clipboard |
-| `misc/locale` | choosing a language from the user's preferences |
+| `misc/locale` | displaying the user's preferred locales |
 | `misc/dialog` | a native file picker |
 | **audio** | |
 | `audio/simple-playback` | generating and queueing a sine wave |
@@ -593,7 +590,7 @@ The ported set:
 | `demo/infinite-monkeys` | text generated on a fixed frame budget |
 | `demo/bytepusher` | a 16 MiB virtual machine with one instruction |
 | **gpu** | |
-| `gpu/orbital-simulation` | compute work feeding an instanced draw |
+| `gpu/orbital-simulation` | asteroid orbits computed on the GPU; Left/Right adjusts the time scale |
 | `gpu-triangle` | SPIR-V shaders, a pipeline, a vertex buffer and a draw |
 | `gpu-texture` | uploading a texture and sampling it in a fragment shader |
 | `gpu-uniform` | pushing a camera matrix from the CPU |
@@ -603,7 +600,7 @@ The ported set:
 | `storage/user` | saving to the user data directory off the main thread |
 | `pen/drawing-lines` | pressure- and tilt-driven strokes |
 | `camera/read-and-draw` | the first camera's frames, drawn each tick |
-| `asyncio/load-bitmaps` | generating bitmap pixels off the render thread, then uploading them |
+| `asyncio/load-bitmaps` | loading the upstream PNG files off the render thread, then uploading them |
 | **diagnostics** (not from SDL) | |
 | `gpu-info` | which GPU drivers this machine offers |
 | `cam-info` | camera count, permission and formats |
@@ -611,41 +608,10 @@ The ported set:
 
 ### Coverage
 
-All 40 programs in SDL's `examples/` directory have been ported, plus seven
-diagnostics of this library's own. All 47 run through one executable:
-
-```sh
-nix run .#sdl3-middle                  # list them
-nix run .#sdl3-middle -- demo/snake    # run one
-```
-
-| SDL directory | Ported |
-| --- | --- |
-| `renderer/` | 17 of 17 |
-| `input/` | 5 of 5 |
-| `audio/` | 5 of 5 |
-| `misc/` | 4 of 4 |
-| `demo/` | 4 of 4 |
-| `storage/`, `pen/`, `asyncio/`, `camera/` | 1 of 1 each |
-| `gpu/` | 1 of 1 |
-
-Two of these needed a workaround worth knowing about:
-
-**Camera frames only arrive in an uncompressed format.** A UVC camera's default
-is usually `MJPG`, and SDL's V4L2 backend hands those frames through still
-compressed — a caller uploading the surface directly sees no frames at all,
-even though the device opened and reported `PermissionApproved`. Requesting
-`RGB888` makes the device stream raw pixels. `openCameraWithFormat` exists for
-exactly this, and `camera/read-and-draw` uses it.
-
-**Examples that load images generate them instead.** The bindings do not
-include SDL_image, so `sample.png` and `gamepad_front.png` are drawn with
-primitives rather than decoded. `loadWav` covers the one audio format SDL
-decodes by itself.
-
-The headless library tests exercise SDL and check selected outputs, but do not
-assert on every example's pixels, sound, or input behavior. Some GPU examples
-print or save readbacks for inspection.
+The headless suite exercises the library and checks selected outputs. The
+[paired audit](docs/example-audit.md) separately runs the Haskell examples
+against SDL's C originals and distinguishes matched behavior from smoke tests.
+The examples load upstream PNG, WAV and PCM assets packaged with this project.
 
 ## Running the examples
 
@@ -660,15 +626,22 @@ one for a fixed frame budget, use `--frames N`. For example:
 ```sh
 SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy \
   cabal run exe:sdl3-middle -- --frames 30 renderer/affine-textures
+cabal run exe:sdl3-middle -- demo/bytepusher
 cabal run exe:sdl3-middle -- demo/bytepusher path/to/game.bp
+cabal run exe:sdl3-middle -- demo/bytepusher --builtin
 ```
 
-BytePusher shows a help screen if no ROM is supplied. The ROM is not included
-in the repository. Examples that require a camera, controller, or GPU display
-still need a suitable device or backend; in particular, `gpu-info` needs a
-video backend capable of presenting a GPU swapchain. A bounded run is a smoke
-test, not proof that the example produced the expected output. The library
-tests use SDL's offscreen video and dummy audio drivers by default.
+BytePusher starts with the official help screen. Drop a ROM onto the window
+or pass its path on the command line. Use `--builtin` for the optional local
+animation. Examples that require a camera,
+controller, or GPU display still need a suitable device or backend; in
+particular, `gpu-info` needs a video backend capable of presenting a GPU
+swapchain. A bounded run is a smoke test, not proof that the example produced
+the expected output. The library tests use SDL's offscreen video and dummy
+audio drivers by default.
+
+To also run the orbital shader regression test on a Vulkan-capable machine,
+run `SDL3_MIDDLE_TEST_GPU=1 cabal test`.
 
 Two extra flakes outputs are exposed for inspection:
 
@@ -778,8 +751,8 @@ SDL_VIDEODRIVER=dummy cabal test        # or force another driver
 
 ## Requirements
 
-* SDL >= 3.2 with development headers (`pkg-config` must find `sdl3`)
-* GHC >= 9.12
+* SDL >= 3.4 with development headers (`pkg-config` must find `sdl3`)
+* GHC >= 9.12 (for example, install GHC 9.12.3 with `ghcup install ghc 9.12.3`)
 * 64-bit Linux, macOS or Windows
 
 On Debian/Ubuntu: `apt install libsdl3-dev`. On Arch: `pacman -S sdl3`.

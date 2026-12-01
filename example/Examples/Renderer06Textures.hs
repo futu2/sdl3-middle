@@ -2,34 +2,30 @@
 --
 -- Stamps the same texture three times, with the outer two sliding as time
 -- passes.
---
--- The C original loads @sample.png@; the bindings do not include SDL_image,
--- so this generates a checkerboard instead.
 module Examples.Renderer06Textures (example) where
 
 import Examples.Common qualified as C
-import Examples.Common (checkerTexture)
+import Examples.Common (sampleTexture)
 
 import SDL3.Middle
 import SDL3.Middle.Time qualified as Time
-
-textureWidth, textureHeight :: Int
-textureWidth = 160
-textureHeight = 120
 
 example :: C.Example
 example =
   C.mkExample
     "examples/renderer/textures"
     (Size 640 480)
-    (\env -> checkerTexture (env.renderer) textureWidth textureHeight)
+    (\env -> sampleTexture env.renderer)
     (\_ _ _ -> pure ())
     \env texture -> do
+      Size pixelsWide pixelsHigh <- getTextureSize texture
+      let textureWidth = fromIntegral pixelsWide
+          textureHeight = fromIntegral pixelsHigh
       ms <- Time.ticksMS
       let scale = C.oscillatingScale ms
           r = env.renderer
-          w = fromIntegral textureWidth
-          h = fromIntegral textureHeight
+          w = textureWidth
+          h = textureHeight
       setDrawColor r (rgb 0 0 0)
       clearWithCurrent r
 
