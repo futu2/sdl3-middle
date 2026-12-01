@@ -8,7 +8,7 @@ import Data.Text (Text)
 
 import Examples.Common qualified as C
 
-import SDL3.High
+import SDL3.Middle
 
 data State = State
   { pads :: [(GamepadId, Text)]

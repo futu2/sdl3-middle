@@ -7,9 +7,9 @@
 -- no state to carry, so the callback says only what it does.
 module Examples.Renderer01Clear (example) where
 
-import SDL3.High
-import SDL3.High.App.Types (liftApp, rendererOf)
-import SDL3.High.Time qualified as Time
+import SDL3.Middle
+import SDL3.Middle.App.Types (liftApp, rendererOf)
+import SDL3.Middle.Time qualified as Time
 
 import Examples.Common
 

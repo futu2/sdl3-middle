@@ -3,7 +3,7 @@
 -- SDL subsystems are reference counted. 'withSdl' brackets a whole session:
 -- it initialises the requested subsystems and always calls 'quit' on the way
 -- out, even when the body throws. Prefer it to manual 'initSubsystems'.
-module SDL3.High.Init
+module SDL3.Middle.Init
   ( -- * Sessions
     withSdl
   , withSubsystem
@@ -31,7 +31,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Version (Version (..))
 
-import SDL3.High.Internal (check, constPtr, withText3)
+import SDL3.Middle.Internal (check, constPtr, withText3)
 import SDL3.Sys.Init qualified as SDL
 import SDL3.Sys.Main qualified as SDL.Main
 import SDL3.Sys.Version qualified as SDL
@@ -64,7 +64,7 @@ subsystemBits nothing = case nothing of
 subsystemMask :: [Subsystem] -> SDL.SDL_InitFlags
 subsystemMask = foldr ((.|.) . subsystemBits) 0
 
--- | Bring up the listed subsystems, or throw an 'SDL3.High.Internal.SdlException'.
+-- | Bring up the listed subsystems, or throw an 'SDL3.Middle.Internal.SdlException'.
 initSubsystems :: [Subsystem] -> IO ()
 initSubsystems subsystems =
   SDL.initSafe (subsystemMask subsystems) >>= check "SDL_Init"

@@ -17,7 +17,7 @@
 --
 -- Physical keys are not characters. Turning key presses into text is the job
 -- of SDL's text-input events, which are reported separately.
-module SDL3.High.Key
+module SDL3.Middle.Key
   ( Key (..)
   , keyToScancode
   , scancodeToKey
@@ -277,7 +277,7 @@ module SDL3.High.Key
 
 import Data.Text (Text)
 
-import SDL3.High.Internal (peekTextConst)
+import SDL3.Middle.Internal (peekTextConst)
 import SDL3.Sys.Keyboard qualified as SDL.Keyboard
 import SDL3.Sys.Scancode qualified as SDL.Scancode
 

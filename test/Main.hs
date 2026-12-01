@@ -12,12 +12,12 @@ import System.Environment (lookupEnv, setEnv)
 import System.Exit (exitFailure)
 import Test.HUnit
 
-import SDL3.High
-import SDL3.High.Gpu qualified as Gpu
+import SDL3.Middle
+import SDL3.Middle.Gpu qualified as Gpu
 import SDL3.Demo.Snake qualified as Snake
 import Foreign.Marshal.Alloc (alloca)
 import Foreign.Ptr (castPtr)
-import SDL3.High.Internal (failWith)
+import SDL3.Middle.Internal (failWith)
 
 main :: IO ()
 main = do

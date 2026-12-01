@@ -20,7 +20,7 @@
 -- >   mapM_ activate ready
 --
 -- A loader is safe to poll from a frame loop: 'poll' never blocks.
-module SDL3.High.Async
+module SDL3.Middle.Async
   ( -- * Loaders
     Loader
   , withLoader

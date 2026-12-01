@@ -2,7 +2,7 @@
 --
 -- Each module in this tree mirrors one program from SDL's own @examples/@
 -- directory. Those use the @SDL_AppInit@ / @SDL_AppEvent@ / @SDL_AppIterate@ /
--- @SDL_AppQuit@ callback protocol, which "SDL3.High.App" already expresses as
+-- @SDL_AppQuit@ callback protocol, which "SDL3.Middle.App" already expresses as
 -- a value. This module adds only what is specific to mirroring the C
 -- originals: an 'Example' that can be listed and run by name, plus the small
 -- helpers the C examples share.
@@ -40,8 +40,8 @@ import Foreign.Marshal.Alloc (mallocBytes)
 import Foreign.Ptr (Ptr, castPtr)
 import Foreign.Storable (pokeElemOff)
 
-import SDL3.High
-import SDL3.High.App.Types (putState)
+import SDL3.Middle
+import SDL3.Middle.App.Types (putState)
 
 -- | The C originals call their per-example context whatever they like; the
 -- examples here use one name for it, so the modules read uniformly.

@@ -7,9 +7,9 @@
 -- >   ...
 --
 -- SDL's window calls are main-thread only. This module turns their status
--- results into 'SDL3.High.Internal.SdlException' and hides the raw pointers,
+-- results into 'SDL3.Middle.Internal.SdlException' and hides the raw pointers,
 -- except for the escape hatch 'windowHandle'.
-module SDL3.High.Window
+module SDL3.Middle.Window
   ( -- * Types
     Window
   , WindowConfig (..)
@@ -71,8 +71,8 @@ import Foreign.C.Types (CInt)
 import Foreign.Ptr (Ptr, nullPtr)
 import Foreign.Storable (peek)
 
-import SDL3.High.Geometry (Point (..), Size (..))
-import SDL3.High.Internal
+import SDL3.Middle.Geometry (Point (..), Size (..))
+import SDL3.Middle.Internal
   ( check
   , checkPtr
   , constPtr

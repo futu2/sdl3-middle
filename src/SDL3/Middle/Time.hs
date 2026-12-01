@@ -11,7 +11,7 @@
 -- Durations are 'NominalDiffTime' so they can be added to 'UTCTime' and
 -- printed, and the conversions to seconds ('toSeconds') and milliseconds
 -- ('toMilliseconds') are right there.
-module SDL3.High.Time
+module SDL3.Middle.Time
   ( -- * Clocks
     now
   , Nanos (..)

@@ -12,7 +12,7 @@ import Data.Text qualified as Text
 import Examples.Common qualified as C
 import Examples.Common ()
 
-import SDL3.High
+import SDL3.Middle
 
 -- | How many sample frames the pretend file holds.
 wavFrames :: Int

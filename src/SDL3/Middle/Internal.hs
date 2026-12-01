@@ -4,7 +4,7 @@
 -- express “SDL returned a null pointer / a @false@ status” and “turn Haskell
 -- values into C arguments” uniformly instead of repeating the same handful
 -- of lines everywhere.
-module SDL3.High.Internal
+module SDL3.Middle.Internal
   ( -- * Errors
     SdlException (..)
   , sdlExceptionMessage

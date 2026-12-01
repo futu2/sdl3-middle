@@ -15,7 +15,7 @@
 -- Reading the renderer's target is bracketed, which is why this module exists:
 -- 'withScreenPixels' hands you a surface and frees it when your callback
 -- returns, so a screenshot loop cannot leak the buffer.
-module SDL3.High.Surface
+module SDL3.Middle.Surface
   ( -- * Types
     Surface
 
@@ -60,10 +60,10 @@ import Foreign.Marshal.Alloc (alloca)
 import Foreign.Ptr (Ptr, castPtr)
 import Foreign.Storable (peek, poke)
 
-import SDL3.High.Color (Color (..), PixelFormat (..), mapColor)
-import SDL3.High.Geometry (Rect (..), Size (..), toSDLRect)
-import SDL3.High.Internal (check, checkPtr, constPtr, withText)
-import SDL3.High.Render (Renderer, withReadPixels)
+import SDL3.Middle.Color (Color (..), PixelFormat (..), mapColor)
+import SDL3.Middle.Geometry (Rect (..), Size (..), toSDLRect)
+import SDL3.Middle.Internal (check, checkPtr, constPtr, withText)
+import SDL3.Middle.Render (Renderer, withReadPixels)
 import SDL3.Sys.Surface qualified as SDL
 
 -- | The raw SDL surface type, for calls this module does not wrap.

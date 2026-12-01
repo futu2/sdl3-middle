@@ -15,8 +15,8 @@ import Foreign.Storable (pokeElemOff)
 
 import Examples.Common qualified as C
 
-import SDL3.High
-import SDL3.High.Time qualified as Time
+import SDL3.Middle
+import SDL3.Middle.Time qualified as Time
 
 textureSize :: Int
 textureSize = 200

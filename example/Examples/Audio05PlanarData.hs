@@ -10,7 +10,7 @@ import Data.IORef (IORef, newIORef, readIORef, writeIORef)
 import Examples.Common qualified as C
 import Examples.Common ()
 
-import SDL3.High
+import SDL3.Middle
 
 chunkFrames :: Int
 chunkFrames = 256

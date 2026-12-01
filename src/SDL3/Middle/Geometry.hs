@@ -25,7 +25,7 @@
 --
 -- The C-shaped conversion functions at the bottom exist only for the FFI
 -- boundary; a program using this library never needs them.
-module SDL3.High.Geometry
+module SDL3.Middle.Geometry
   ( -- * Points
     Point (..)
   , FPoint (..)
@@ -97,7 +97,7 @@ import Foreign.Ptr qualified
 import Foreign.Storable (peek)
 import GHC.Generics (Generic)
 
-import SDL3.High.Internal (check, fromCInt, throwSdl)
+import SDL3.Middle.Internal (check, fromCInt, throwSdl)
 import SDL3.Sys.Rect qualified as SDL.Rect
 import SDL3.Sys.Video qualified as SDL.Video
 

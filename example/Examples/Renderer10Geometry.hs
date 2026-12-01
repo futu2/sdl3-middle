@@ -8,8 +8,8 @@ module Examples.Renderer10Geometry (example) where
 import Examples.Common qualified as C
 import Examples.Common (checkerTexture, rgbF)
 
-import SDL3.High
-import SDL3.High.Time qualified as Time
+import SDL3.Middle
+import SDL3.Middle.Time qualified as Time
 
 example :: C.Example
 example =

@@ -17,7 +17,7 @@
 --
 -- Nothing about the loop changes; the application just stops carrying the
 -- arguments around.
-module SDL3.High.App.Types
+module SDL3.Middle.App.Types
   ( AppT
   , AppM
   , runAppT
@@ -35,9 +35,9 @@ import Control.Monad.IO.Class (MonadIO (..))
 import Control.Monad.Reader (MonadReader, ReaderT, ask, asks, runReaderT)
 import Control.Monad.State.Strict (MonadState, StateT, get, put, runStateT)
 
-import SDL3.High.App.Env (AppEnv (..))
-import SDL3.High.Render (Renderer)
-import SDL3.High.Window (Window)
+import SDL3.Middle.App.Env (AppEnv (..))
+import SDL3.Middle.Render (Renderer)
+import SDL3.Middle.Window (Window)
 
 -- | An application callback: a reader over the process environment, a state
 -- over the application's own world, and 'IO' underneath for everything SDL

@@ -1,6 +1,6 @@
 -- | Raw joysticks: buttons, axes and hats by number.
 --
--- This is the layer under "SDL3.High.Gamepad". A joystick is whatever the OS
+-- This is the layer under "SDL3.Middle.Gamepad". A joystick is whatever the OS
 -- reports: /n/ buttons, /m/ axes and some number of hats, with no promise that
 -- button 2 means the same thing on two devices. That is a nuisance for a
 -- typical game — which is what the gamepad layer is for — but it is exactly
@@ -22,8 +22,8 @@
 -- >   held <- getButtonAt stick 3
 --
 -- A joystick and a gamepad are two views of the same open device: if SDL has a
--- mapping for it, 'SDL3.High.Gamepad' can address the same controller by role.
-module SDL3.High.Joystick
+-- mapping for it, 'SDL3.Middle.Gamepad' can address the same controller by role.
+module SDL3.Middle.Joystick
   ( -- * Types
     Joystick
   , JoystickId (..)
@@ -79,7 +79,7 @@ import Foreign.Marshal.Array (peekArray)
 import Foreign.Ptr (Ptr, nullPtr)
 import Foreign.Storable (peek)
 
-import SDL3.High.Internal (checkPtr, peekTextConst)
+import SDL3.Middle.Internal (checkPtr, peekTextConst)
 import SDL3.Sys.Joystick qualified as SDL
 
 -- | The raw SDL joystick type, for calls this module does not wrap.

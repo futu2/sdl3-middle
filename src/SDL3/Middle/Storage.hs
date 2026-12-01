@@ -12,7 +12,7 @@
 -- short a time as possible: open it, read or write, close it. That is why
 -- 'withUserStorage' brackets the handle instead of handing out a long-lived
 -- one.
-module SDL3.High.Storage
+module SDL3.Middle.Storage
   ( -- * The easy way
     withUserStorage
   , prefPath
@@ -57,7 +57,7 @@ import Foreign.Ptr (Ptr, castPtr, nullPtr)
 import Foreign.Storable (peek)
 import Prelude hiding (readFile, writeFile)
 
-import SDL3.High.Internal (check, checkPtr, constPtr, peekText, withText, withText2)
+import SDL3.Middle.Internal (check, checkPtr, constPtr, peekText, withText, withText2)
 import SDL3.Sys.Filesystem qualified as SDL.Filesystem
 import SDL3.Sys.Storage qualified as SDL
 

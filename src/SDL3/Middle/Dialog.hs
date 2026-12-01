@@ -18,7 +18,7 @@
 -- Both are built on a callback that SDL invokes exactly once, with either a
 -- list of chosen paths or a null pointer meaning cancellation. The blocking
 -- form publishes that answer through an 'MVar'.
-module SDL3.High.Dialog
+module SDL3.Middle.Dialog
   ( -- * Blocking
     openFile
   , openFiles
@@ -49,7 +49,7 @@ import Data.Void (Void)
 import Foreign.C.Types (CChar)
 import Foreign.Storable (peekElemOff, pokeElemOff)
 
-import SDL3.High.Internal (constPtr, PtrConst, withText)
+import SDL3.Middle.Internal (constPtr, PtrConst, withText)
 import SDL3.Sys.Dialog qualified as SDL
 
 -- | A file-type filter shown in the dialog.

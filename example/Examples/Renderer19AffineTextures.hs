@@ -10,8 +10,8 @@ import Data.Bits (complement, testBit, xor, (.&.), (.|.))
 import Examples.Common qualified as C
 import Examples.Common (checkerTexture)
 
-import SDL3.High
-import SDL3.High.Time qualified as Time
+import SDL3.Middle
+import SDL3.Middle.Time qualified as Time
 
 windowWidth, windowHeight :: Float
 windowWidth = 640

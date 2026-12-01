@@ -13,7 +13,7 @@
 -- >   PenMoved pen   -> extendStroke (pen.pos) (pen.pressure)
 -- >   PenUp pen      -> endStroke
 -- >   _ -> pure ()
-module SDL3.High.Pen
+module SDL3.Middle.Pen
   ( -- * Types
     Pen (..)
   , PenId (..)
@@ -35,7 +35,7 @@ module SDL3.High.Pen
 
 import Data.Word (Word32)
 
-import SDL3.High.Geometry (FPoint (..))
+import SDL3.Middle.Geometry (FPoint (..))
 import SDL3.Sys.Pen qualified as SDL
 
 -- | A pen device's identity.

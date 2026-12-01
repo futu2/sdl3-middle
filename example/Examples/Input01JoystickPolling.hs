@@ -9,7 +9,7 @@ import Control.Monad (forM_, unless)
 
 import Examples.Common qualified as C
 
-import SDL3.High
+import SDL3.Middle
 
 -- | Marker size, in pixels, from the C original.
 markerSize :: Float

@@ -10,7 +10,7 @@ import Data.Text qualified as Text
 import Examples.Common qualified as C
 import Examples.Common ()
 
-import SDL3.High
+import SDL3.Middle
 
 -- | One stream per voice, with the frequency it plays.
 data Voice = Voice

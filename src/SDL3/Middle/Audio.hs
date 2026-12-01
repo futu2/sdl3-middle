@@ -21,7 +21,7 @@
 --
 -- Samples are given as 'Float' in @[-1, 1]@ regardless of the device format,
 -- because that is the format that makes mixing arithmetic simple.
-module SDL3.High.Audio
+module SDL3.Middle.Audio
   ( -- * Describing audio
     Spec (..)
   , SampleFormat (..)
@@ -67,7 +67,7 @@ import Foreign.Marshal.Array (allocaArray)
 import Foreign.Ptr (FunPtr, Ptr, castFunPtr, castPtr, freeHaskellFunPtr, nullFunPtr, nullPtr, plusPtr)
 import Foreign.Storable (peek, poke, pokeElemOff)
 
-import SDL3.High.Internal (check, checkPtr, constPtr, withText)
+import SDL3.Middle.Internal (check, checkPtr, constPtr, withText)
 import SDL3.Sys.Audio qualified as SDL
 
 -- | The raw SDL stream type.

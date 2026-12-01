@@ -10,7 +10,7 @@
 -- This module exposes the gamepad layer, because that is the one an
 -- application can meaningfully bind keys to. If you need the raw joystick —
 -- a flight stick, a custom controller, a config screen — use
--- "SDL3.High.Joystick" instead.
+-- "SDL3.Middle.Joystick" instead.
 --
 -- Devices come and go while a program runs, so this library never hands out a
 -- long-lived handle. An application keeps the 'GamepadId' of the pad it cares
@@ -29,7 +29,7 @@
 -- > withGamepad ident \pad -> do
 -- >   stick <- getAxis pad AxisLeftX
 -- >   jump  <- getButton pad ButtonSouth
-module SDL3.High.Gamepad
+module SDL3.Middle.Gamepad
   ( -- * Types
     Gamepad
   , GamepadId (..)
@@ -80,7 +80,7 @@ import Foreign.Marshal.Array (peekArray)
 import Foreign.Ptr (Ptr, nullPtr)
 import Foreign.Storable (peek)
 
-import SDL3.High.Internal (check, checkPtr, peekText, peekTextConst)
+import SDL3.Middle.Internal (check, checkPtr, peekText, peekTextConst)
 import SDL3.Sys.Gamepad qualified as SDL
 import SDL3.Sys.Joystick qualified as SDL.Joystick
 

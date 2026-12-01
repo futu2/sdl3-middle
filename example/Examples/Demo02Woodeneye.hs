@@ -18,8 +18,8 @@ import Data.Word (Word64)
 
 import Examples.Common qualified as C
 
-import SDL3.High
-import SDL3.High.Time qualified as Time
+import SDL3.Middle
+import SDL3.Middle.Time qualified as Time
 
 -- | The play area is a box scaled by this much.
 mapScale :: Double

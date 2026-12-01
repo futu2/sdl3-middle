@@ -8,7 +8,7 @@ import Data.Text (Text)
 import Examples.Common qualified as C
 
 
-import SDL3.High
+import SDL3.Middle
 
 -- | The languages this pretend program ships translations for.
 shipped :: [Text]

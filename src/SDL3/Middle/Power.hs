@@ -5,7 +5,7 @@
 -- says whether the machine is on battery or plugged in, and 'batteryLevel'
 -- says how much is left. Either can be unknown — SDL reports what the OS
 -- chooses to expose, and some systems expose nothing.
-module SDL3.High.Power
+module SDL3.Middle.Power
   ( -- * Reading
     powerInfo
   , PowerInfo (..)

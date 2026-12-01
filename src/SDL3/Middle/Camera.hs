@@ -15,7 +15,7 @@
 -- >     Just surface -> do
 -- >       uploadToTexture surface
 -- >       releaseFrame camera surface
-module SDL3.High.Camera
+module SDL3.Middle.Camera
   ( -- * Types
     Camera
   , CameraId (..)
@@ -55,10 +55,10 @@ import Foreign.Ptr (Ptr, nullPtr)
 import Foreign.Storable (peek, poke)
 import GHC.Records (getField)
 
-import SDL3.High.Color (PixelFormat (..))
-import SDL3.High.Geometry (Size (..))
-import SDL3.High.Internal (check, checkPtr, constPtr, peekTextConst)
-import SDL3.High.Surface (Surface, SurfaceHandle, adoptSurface, surfaceHandle)
+import SDL3.Middle.Color (PixelFormat (..))
+import SDL3.Middle.Geometry (Size (..))
+import SDL3.Middle.Internal (check, checkPtr, constPtr, peekTextConst)
+import SDL3.Middle.Surface (Surface, SurfaceHandle, adoptSurface, surfaceHandle)
 import SDL3.Sys.Camera qualified as SDL
 import SDL3.Sys.Pixels qualified as SDL.Pixels
 

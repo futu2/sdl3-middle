@@ -20,9 +20,9 @@ import qualified System.IO
 import Examples.Common qualified as C
 import Examples.Common ()
 
-import SDL3.High
-import SDL3.High.Gpu qualified as Gpu
-import SDL3.High.Gpu.Shaders qualified as Shaders
+import SDL3.Middle
+import SDL3.Middle.Gpu qualified as Gpu
+import SDL3.Middle.Gpu.Shaders qualified as Shaders
 
 -- | The offscreen target, and the texture being sampled.
 targetSize, imageSize :: Int

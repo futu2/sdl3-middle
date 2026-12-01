@@ -11,7 +11,7 @@
 --
 -- Every drawing call returns @()@ and throws on failure: a caller cannot
 -- recover from a broken renderer, so the raw status is not worth surfacing.
-module SDL3.High.Render
+module SDL3.Middle.Render
   ( -- * Types
     Renderer
 
@@ -111,8 +111,8 @@ import Foreign.Ptr (Ptr, castPtr, nullPtr)
 import Foreign.Storable (peek, poke, pokeElemOff)
 
 import Data.Text (Text)
-import SDL3.High.Color (Color (..), FColor, PixelFormat (..), toSDLFColor)
-import SDL3.High.Geometry
+import SDL3.Middle.Color (Color (..), FColor, PixelFormat (..), toSDLFColor)
+import SDL3.Middle.Geometry
   ( FPoint (..)
   , FRect
   , Rect
@@ -121,8 +121,8 @@ import SDL3.High.Geometry
   , toSDLRect
   , toSDLFRect
   )
-import SDL3.High.Internal (check, checkPtr, constPtr, PtrConst, peekWidth, withText)
-import SDL3.High.Window (Window, windowHandle)
+import SDL3.Middle.Internal (check, checkPtr, constPtr, PtrConst, peekWidth, withText)
+import SDL3.Middle.Window (Window, windowHandle)
 import SDL3.Sys.Blendmode qualified as SDL.Blendmode
 import SDL3.Sys.Rect qualified as SDL.Rect
 import SDL3.Sys.Render qualified as SDL
@@ -521,7 +521,7 @@ withMaybeSDLRect (Just r) act = withSDLRect r act
 -- slow operation: SDL synchronises with the GPU and copies the whole target
 -- into system memory, so it is for screenshots and tests, not a frame loop.
 --
--- The pointer is the raw @SDL_Surface@. "SDL3.High.Surface" wraps it in a
+-- The pointer is the raw @SDL_Surface@. "SDL3.Middle.Surface" wraps it in a
 -- safer type; prefer that module for pixel work.
 withReadPixels :: Renderer -> (Ptr SDL.Surface.SDL_Surface -> IO a) -> IO a
 withReadPixels (Renderer ptr) action =

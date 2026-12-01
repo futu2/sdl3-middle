@@ -1,15 +1,16 @@
 # sdl3
 
-High-level, idiomatic Haskell bindings to [SDL3](https://libsdl.org), built on
-[`sdl3-bindgen-sys`](https://hackage.haskell.org/package/sdl3-bindgen-sys).
+Middle-level, idiomatic Haskell bindings to [SDL3](https://libsdl.org), built
+on [`sdl3-bindgen-sys`](https://hackage.haskell.org/package/sdl3-bindgen-sys).
 
 `sdl3-bindgen-sys` is a complete, machine-generated binding: every SDL3
 function, struct and constant, with SDL's own documentation attached. It is
 faithful to C — raw pointers, status `Bool`s, `ConstPtr` arguments and
 128-byte unions.
 
-This package is the layer above it. It keeps the coverage but changes the
-shape:
+This package is the layer above it — "middle" because it sits between the C
+and your program: it owns the SDL shapes but not yours. It keeps the coverage
+but changes the shape:
 
 * **No raw pointers in the public API.** You get `Window`, `Renderer` and
   `Event` values, and `withWindow` / `withRenderer` bracket their lifetimes.
@@ -30,8 +31,8 @@ shape:
 {-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
 
-import SDL3.High
-import SDL3.High.Time qualified as Time
+import SDL3.Middle
+import SDL3.Middle.Time qualified as Time
 
 main :: IO ()
 main = withSdl [Video, Events] do
@@ -69,30 +70,30 @@ construction side, because the config's type is known from `withWindow`.
 
 | Module | Contents |
 | --- | --- |
-| `SDL3.High` | Everything below, re-exported |
-| `SDL3.High.Init` | `withSdl`, `Subsystem`, app metadata, linked version |
-| `SDL3.High.Window` | `Window`, `WindowConfig`, flags, size/position, fullscreen |
-| `SDL3.High.Render` | `Renderer`, drawing primitives, clipping, VSync, pixel readback |
-| `SDL3.High.Events` | `Event`, polling, touch, drag-and-drop, text editing |
-| `SDL3.High.Joystick` | raw devices: axes, buttons and hats by index |
-| `SDL3.High.Key` | `Key`, pattern synonyms for all 249 named keys |
-| `SDL3.High.App` | `runApp`, `runFrames`, frame pacing, cooperative quit |
-| `SDL3.High.Audio` | playback streams, queued samples, WAV loading |
-| `SDL3.High.Clipboard` | clipboard and primary selection, text and MIME types |
-| `SDL3.High.Dialog` | native open/save/folder pickers, blocking or async |
-| `SDL3.High.Power` | battery state and charge level |
-| `SDL3.High.Locale` | the user's preferred languages |
-| `SDL3.High.Color` | `Color`, `FColor`, a named palette, pixel formats |
-| `SDL3.High.Gamepad` | `Gamepad`, identity by role, axes, buttons, rumble |
-| `SDL3.High.Geometry` | `Point`, `Size`, `Rect`, `FRect`, display bounds |
-| `SDL3.High.Storage` | save data in the platform's user directory |
-| `SDL3.High.Surface` | CPU pixel buffers, filling, BMP I/O, reading the screen back |
-| `SDL3.High.Time` | `now`, `nanosSince`, `limitFrameRate`, sleeping, unit conversions |
-| `SDL3.High.Pen` | pen devices: position, pressure, tilt, rotation, buttons |
-| `SDL3.High.Camera` | camera devices, formats, frame acquisition |
-| `SDL3.High.Async` | background file loading on the `async` package |
-| `SDL3.High.Gpu` | GPU devices, shaders, pipelines, textures, compute, depth |
-| `SDL3.High.Gpu.Shaders` | the SPIR-V modules the GPU examples use |
+| `SDL3.Middle` | Everything below, re-exported |
+| `SDL3.Middle.Init` | `withSdl`, `Subsystem`, app metadata, linked version |
+| `SDL3.Middle.Window` | `Window`, `WindowConfig`, flags, size/position, fullscreen |
+| `SDL3.Middle.Render` | `Renderer`, drawing primitives, clipping, VSync, pixel readback |
+| `SDL3.Middle.Events` | `Event`, polling, touch, drag-and-drop, text editing |
+| `SDL3.Middle.Joystick` | raw devices: axes, buttons and hats by index |
+| `SDL3.Middle.Key` | `Key`, pattern synonyms for all 249 named keys |
+| `SDL3.Middle.App` | `runApp`, `runFrames`, frame pacing, cooperative quit |
+| `SDL3.Middle.Audio` | playback streams, queued samples, WAV loading |
+| `SDL3.Middle.Clipboard` | clipboard and primary selection, text and MIME types |
+| `SDL3.Middle.Dialog` | native open/save/folder pickers, blocking or async |
+| `SDL3.Middle.Power` | battery state and charge level |
+| `SDL3.Middle.Locale` | the user's preferred languages |
+| `SDL3.Middle.Color` | `Color`, `FColor`, a named palette, pixel formats |
+| `SDL3.Middle.Gamepad` | `Gamepad`, identity by role, axes, buttons, rumble |
+| `SDL3.Middle.Geometry` | `Point`, `Size`, `Rect`, `FRect`, display bounds |
+| `SDL3.Middle.Storage` | save data in the platform's user directory |
+| `SDL3.Middle.Surface` | CPU pixel buffers, filling, BMP I/O, reading the screen back |
+| `SDL3.Middle.Time` | `now`, `nanosSince`, `limitFrameRate`, sleeping, unit conversions |
+| `SDL3.Middle.Pen` | pen devices: position, pressure, tilt, rotation, buttons |
+| `SDL3.Middle.Camera` | camera devices, formats, frame acquisition |
+| `SDL3.Middle.Async` | background file loading on the `async` package |
+| `SDL3.Middle.Gpu` | GPU devices, shaders, pipelines, textures, compute, depth |
+| `SDL3.Middle.Gpu.Shaders` | the SPIR-V modules the GPU examples use |
 
 
 ## Events
@@ -174,7 +175,7 @@ response curve almost always follow it.
 
 ## Joysticks
 
-`SDL3.High.Joystick` is the layer under `SDL3.High.Gamepad`, and they are
+`SDL3.Middle.Joystick` is the layer under `SDL3.Middle.Gamepad`, and they are
 different views of the same open device — not competing APIs.
 
 Use the gamepad layer when the device is a gamepad: it can tell you
@@ -208,7 +209,7 @@ a device can be unplugged between asking its size and reading it.
 
 ## Native dialogs
 
-`SDL3.High.Dialog` wraps the operating system's own file picker. SDL's C API is
+`SDL3.Middle.Dialog` wraps the operating system's own file picker. SDL's C API is
 asynchronous — it takes a callback and returns immediately, because the dialog
 runs on another thread — so this module offers both shapes:
 
@@ -239,7 +240,7 @@ and are worth knowing about if you extend this module:
 
 ## Audio
 
-`SDL3.High.Audio` is built around streams: you describe audio in whatever
+`SDL3.Middle.Audio` is built around streams: you describe audio in whatever
 format is convenient, and SDL converts it to whatever the hardware wants.
 
 ```haskell
@@ -284,7 +285,7 @@ though it synchronises with the GPU, so keep it out of the frame loop.
 
 ## GPU compute and rendering
 
-`SDL3.High.Gpu` wraps SDL3's GPU API: devices, shader modules, graphics and
+`SDL3.Middle.Gpu` wraps SDL3's GPU API: devices, shader modules, graphics and
 compute pipelines, storage buffers, textures, samplers, pushed uniforms, depth
 buffers and offscreen readback. It is a separate layer from the 2D renderer and
 is not an extension of it.
@@ -428,7 +429,7 @@ those names across types unless selectors are disabled. They are, so the names
 stay short and access is unambiguous through the type:
 
 ```haskell
-import SDL3.High
+import SDL3.Middle
 
 main = withSdl [Video] do
   win <- createWindow defaultWindowConfig {title = "hi", size = Size 640 480}
@@ -490,7 +491,7 @@ A readback used to hand back a bare pointer the caller had to remember to
 free; `withScreenPixels` makes that impossible to get wrong.
 
 **Timing is a first-class module.** Frame loops need elapsed time and a cap;
-`SDL3.High.Time` supplies both, so examples do not hand-roll clocks:
+`SDL3.Middle.Time` supplies both, so examples do not hand-roll clocks:
 
 ```haskell
 start <- now
@@ -502,7 +503,7 @@ limitFrameRate 60 elapsed
 
 ## Writing an application
 
-`SDL3.High.App` turns the standard SDL loop into a value. You describe the
+`SDL3.Middle.App` turns the standard SDL loop into a value. You describe the
 application; the library supplies setup, event dispatch, frame pacing, and
 teardown in the right order:
 
@@ -510,7 +511,7 @@ teardown in the right order:
 {-# LANGUAGE BlockArguments #-}
 {-# LANGUAGE OverloadedRecordDot #-}
 
-import SDL3.High
+import SDL3.Middle
 
 data World = World {ball :: FPoint, speed :: FPoint}
 
@@ -700,14 +701,14 @@ includes files it is tracking**. An untracked file is invisible to `nix build`,
 which fails with a misleading error rather than a "file not found":
 
 ```
-error: Could not find module 'SDL3.High.Whatever'
+error: Could not find module 'SDL3.Middle.Whatever'
 ```
 
 The file is right there on disk; it just was not added. This is the single most
 common way to waste time on this project, so:
 
 ```sh
-git add src/SDL3/High/NewModule.hs   # before nix build, not after
+git add src/SDL3/Middle/NewModule.hs   # before nix build, not after
 git status --short                    # should not list ?? paths you expect to compile
 ```
 

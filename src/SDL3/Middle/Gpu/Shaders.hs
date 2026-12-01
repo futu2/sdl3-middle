@@ -3,7 +3,7 @@
 -- These are compiled from GLSL with @glslangValidator -V@ and embedded as
 -- byte strings, which is how a Haskell program ships shaders without a
 -- compiler at run time. The GLSL appears above each array.
-module SDL3.High.Gpu.Shaders
+module SDL3.Middle.Gpu.Shaders
   ( triangleVertexSpirV
   , triangleFragmentSpirV
   , hardcodedVertexSpirV

@@ -24,7 +24,7 @@
 --
 -- The loop tears down in the right order whether or not a callback throws,
 -- stops on 'Quit' or Escape, and paces frames to a target rate.
-module SDL3.High.App
+module SDL3.Middle.App
   ( -- * Description
     App (..)
   , AppEnv (..)
@@ -58,21 +58,21 @@ import Data.IORef (newIORef, readIORef, writeIORef)
 import Data.Text (Text)
 import Prelude hiding (init)
 
-import SDL3.High.Events (Event (..), isKey, pollEvents)
-import SDL3.High.App.Env (AppEnv (..))
-import SDL3.High.Geometry (Size (..))
-import SDL3.High.Init
+import SDL3.Middle.Events (Event (..), isKey, pollEvents)
+import SDL3.Middle.App.Env (AppEnv (..))
+import SDL3.Middle.Geometry (Size (..))
+import SDL3.Middle.Init
   ( AppMetadata (..)
   , Subsystem (..)
   , getVersion
   , setAppMetadata
   , withSdl
   )
-import SDL3.High.Key (Key, pattern KeyEscape)
-import SDL3.High.App.Types (AppM, AppT, getState, putState, runAppT)
-import SDL3.High.Render (present, setLogicalSize, withRenderer)
-import SDL3.High.Time qualified as Time
-import SDL3.High.Window (WindowConfig (..), defaultWindowConfig, flagResizable, withWindow)
+import SDL3.Middle.Key (Key, pattern KeyEscape)
+import SDL3.Middle.App.Types (AppM, AppT, getState, putState, runAppT)
+import SDL3.Middle.Render (present, setLogicalSize, withRenderer)
+import SDL3.Middle.Time qualified as Time
+import SDL3.Middle.Window (WindowConfig (..), defaultWindowConfig, flagResizable, withWindow)
 
 -- | How fast to run the loop.
 --

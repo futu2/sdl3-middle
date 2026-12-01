@@ -13,7 +13,7 @@ import Foreign.Storable (pokeElemOff)
 
 import Examples.Common qualified as C
 
-import SDL3.High
+import SDL3.Middle
 
 rows, cols :: Int
 rows = 2

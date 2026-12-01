@@ -24,33 +24,33 @@ library
   exposed-modules:
       SDL3
       SDL3.Demo.Snake
-      SDL3.High
-      SDL3.High.App
-      SDL3.High.App.Env
-      SDL3.High.App.Types
-      SDL3.High.Async
-      SDL3.High.Audio
-      SDL3.High.Camera
-      SDL3.High.Clipboard
-      SDL3.High.Color
-      SDL3.High.Dialog
-      SDL3.High.Events
-      SDL3.High.Gamepad
-      SDL3.High.Geometry
-      SDL3.High.Gpu
-      SDL3.High.Gpu.Shaders
-      SDL3.High.Init
-      SDL3.High.Internal
-      SDL3.High.Joystick
-      SDL3.High.Key
-      SDL3.High.Locale
-      SDL3.High.Pen
-      SDL3.High.Power
-      SDL3.High.Render
-      SDL3.High.Storage
-      SDL3.High.Surface
-      SDL3.High.Time
-      SDL3.High.Window
+      SDL3.Middle
+      SDL3.Middle.App
+      SDL3.Middle.App.Env
+      SDL3.Middle.App.Types
+      SDL3.Middle.Async
+      SDL3.Middle.Audio
+      SDL3.Middle.Camera
+      SDL3.Middle.Clipboard
+      SDL3.Middle.Color
+      SDL3.Middle.Dialog
+      SDL3.Middle.Events
+      SDL3.Middle.Gamepad
+      SDL3.Middle.Geometry
+      SDL3.Middle.Gpu
+      SDL3.Middle.Gpu.Shaders
+      SDL3.Middle.Init
+      SDL3.Middle.Internal
+      SDL3.Middle.Joystick
+      SDL3.Middle.Key
+      SDL3.Middle.Locale
+      SDL3.Middle.Pen
+      SDL3.Middle.Power
+      SDL3.Middle.Render
+      SDL3.Middle.Storage
+      SDL3.Middle.Surface
+      SDL3.Middle.Time
+      SDL3.Middle.Window
   other-modules:
       Paths_sdl3
   autogen-modules:

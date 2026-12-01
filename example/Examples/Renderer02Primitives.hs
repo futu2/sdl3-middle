@@ -5,7 +5,7 @@
 module Examples.Renderer02Primitives (example) where
 
 
-import SDL3.High
+import SDL3.Middle
 import Examples.Common
 
 example :: Example

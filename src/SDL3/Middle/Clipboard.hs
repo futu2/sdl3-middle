@@ -14,7 +14,7 @@
 -- The clipboard can hold data in many formats, not just text. 'clipboardMimeTypes'
 -- lists what is available and 'readClipboard' fetches one; 'copyText' and
 -- 'pasteText' cover the common case and are what most programs need.
-module SDL3.High.Clipboard
+module SDL3.Middle.Clipboard
   ( -- * Text
     copyText
   , pasteText
@@ -37,7 +37,7 @@ import Foreign.Marshal.Array (peekArray)
 import Foreign.Ptr (castPtr, nullPtr)
 import Foreign.Storable (peek)
 
-import SDL3.High.Internal (check, constPtr, peekText, peekTextConst, withText)
+import SDL3.Middle.Internal (check, constPtr, peekText, peekTextConst, withText)
 import SDL3.Sys.Clipboard qualified as SDL
 
 -- | Put text on the clipboard, replacing what was there.

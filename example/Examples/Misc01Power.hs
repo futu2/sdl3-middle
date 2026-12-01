@@ -9,7 +9,7 @@ import Data.Text qualified as Text
 import Examples.Common qualified as C
 
 
-import SDL3.High
+import SDL3.Middle
 
 example :: C.Example
 example =

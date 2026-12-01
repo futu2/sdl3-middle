@@ -17,7 +17,7 @@
 --
 -- Nothing appears until 'submitCommandBuffer': the command buffer is the unit
 -- of work, and the GPU executes it when the API is told to.
-module SDL3.High.Gpu
+module SDL3.Middle.Gpu
   ( -- * Availability
     availableDrivers
   , DeviceInfo (..)
@@ -138,11 +138,11 @@ import Data.Text qualified as Data.Text
 import Foreign.C.Types (CChar)
 import Foreign.Ptr (Ptr, castPtr, nullPtr, plusPtr)
 
-import SDL3.High.Color (rgba8888)
-import SDL3.High.Geometry (Size (..))
-import SDL3.High.Internal (check, checkPtr, constPtr, peekTextConst, withText)
-import SDL3.High.Surface (saveBmp, surfacePixels, withSurface)
-import SDL3.High.Window (Window, windowHandle)
+import SDL3.Middle.Color (rgba8888)
+import SDL3.Middle.Geometry (Size (..))
+import SDL3.Middle.Internal (check, checkPtr, constPtr, peekTextConst, withText)
+import SDL3.Middle.Surface (saveBmp, surfacePixels, withSurface)
+import SDL3.Middle.Window (Window, windowHandle)
 import SDL3.Sys.Gpu qualified as SDL
 import SDL3.Sys.Pixels qualified as SDL.Pixels
 

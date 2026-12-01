@@ -6,8 +6,8 @@ module Examples.Renderer05Rectangles (example) where
 
 import Examples.Common qualified as C
 
-import SDL3.High
-import SDL3.High.Time qualified as Time
+import SDL3.Middle
+import SDL3.Middle.Time qualified as Time
 
 windowWidth, windowHeight :: Int
 windowWidth = 640

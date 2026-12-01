@@ -13,7 +13,7 @@
 -- >   Quit -> done
 -- >   KeyDown k | k.key == keyEscape -> quit
 -- >   _ -> pure ()
-module SDL3.High.Events
+module SDL3.Middle.Events
   ( -- * Polling
     pollEvent
   , pollEvents
@@ -60,13 +60,13 @@ import Foreign.Ptr (Ptr, castPtr)
 import Foreign.Storable (peek)
 import GHC.Records (getField)
 
-import SDL3.High.Geometry (FPoint (..), Point (..))
-import SDL3.High.Gamepad (Axis (..), Button (..), GamepadId (..))
-import SDL3.High.Joystick (Hat, JoystickId (..), hatFromMask)
-import SDL3.High.Key (Key (..))
-import SDL3.High.Pen (Pen (..), PenAxis (..), PenButton (..), PenId (..), PenState (..), penStateFromFlags)
-import SDL3.High.Internal (cbool, peekTextConst, throwSdl)
-import SDL3.High.Window (WindowId (..))
+import SDL3.Middle.Geometry (FPoint (..), Point (..))
+import SDL3.Middle.Gamepad (Axis (..), Button (..), GamepadId (..))
+import SDL3.Middle.Joystick (Hat, JoystickId (..), hatFromMask)
+import SDL3.Middle.Key (Key (..))
+import SDL3.Middle.Pen (Pen (..), PenAxis (..), PenButton (..), PenId (..), PenState (..), penStateFromFlags)
+import SDL3.Middle.Internal (cbool, peekTextConst, throwSdl)
+import SDL3.Middle.Window (WindowId (..))
 import SDL3.Sys.Events qualified as SDL
 import SDL3.Sys.Gamepad qualified as SDL.Gamepad
 import SDL3.Sys.Pen qualified as SDL.Pen

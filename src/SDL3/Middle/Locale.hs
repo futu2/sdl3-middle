@@ -11,7 +11,7 @@
 --
 -- > prefs <- preferredLocales
 -- > let chosen = listToMaybe (filter (`elem` shipped) (map localeTag prefs))
-module SDL3.High.Locale
+module SDL3.Middle.Locale
   ( Locale (..)
   , preferredLocales
   , localeTag
@@ -26,7 +26,7 @@ import Foreign.Marshal.Array (peekArray)
 import Foreign.Ptr (nullPtr)
 import Foreign.Storable (peek)
 
-import SDL3.High.Internal (peekTextConst, unConstPtr)
+import SDL3.Middle.Internal (peekTextConst, unConstPtr)
 import SDL3.Sys.Locale qualified as SDL
 
 -- | One entry in the user's preference list.

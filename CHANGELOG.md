@@ -68,31 +68,31 @@ adheres to the [Haskell Package Versioning Policy](https://pvp.haskell.org).
 - All 39 portable programs from SDL's `examples/` directory are now ported and
   verified by running them: 17 renderer, 5 input, 5 audio, 4 misc, 4 demo, and
   one each from storage, pen, asyncio and camera. New modules behind them:
-  `SDL3.High.Pen`, `SDL3.High.Camera`, `SDL3.High.Async`, `SDL3.High.Gpu`.
-- `SDL3.High.Gpu` now wraps SDL3's GPU API rather than only probing it:
+  `SDL3.Middle.Pen`, `SDL3.Middle.Camera`, `SDL3.Middle.Async`, `SDL3.Middle.Gpu`.
+- `SDL3.Middle.Gpu` now wraps SDL3's GPU API rather than only probing it:
   devices, window claim, swap chains, SPIR-V shader modules, graphics and
   compute pipelines, vertex and storage buffers, textures, samplers, pushed
   uniforms, depth buffers, and offscreen readback. Five examples
   (`gpu-triangle`, `gpu-texture`, `gpu-uniform`, `gpu-compute`, `gpu-depth`)
   verify the pieces by reading pixels or buffer contents back.
-- `SDL3.High.Gpu.Shaders` holds the SPIR-V modules, with the GLSL that
+- `SDL3.Middle.Gpu.Shaders` holds the SPIR-V modules, with the GLSL that
   produced them above each array so they can be regenerated.
 - `Camera.acquireFrame` now works against a real device. The cause was not
   hardware: a UVC camera defaults to `MJPG`, and SDL's V4L2 backend hands those
   frames through compressed, so a caller that uploads the surface sees nothing.
   `openCameraWithFormat` lets a caller ask for `RGB888` and get raw pixels.
-- `SDL3.High.Async` is built on the `async` package rather than wrapping SDL's
+- `SDL3.Middle.Async` is built on the `async` package rather than wrapping SDL's
   async IO queue: no callback to marshal, no shared counter, and cancellation
   is ordinary `cancel`.
 
-- New `SDL3.High.Audio` module: `Spec` describes a stream's format,
+- New `SDL3.Middle.Audio` module: `Spec` describes a stream's format,
   `withPlaybackStream`/`openPlaybackStream` open one against the default
   device, `queueSamples` appends float samples without blocking, and
   `pauseStream`/`resumeStream`/`setStreamGain`/`queuedSamples` cover playback
   control. `loadWav` decodes a WAV file into float samples.
 - Ported `examples/audio/01-simple-playback`.
 
-- New `SDL3.High.Storage` module: `withUserStorage` brackets the platform's
+- New `SDL3.Middle.Storage` module: `withUserStorage` brackets the platform's
   per-application data directory, `prefPath` gives the same location as a
   plain path, and `readStorageFile`/`writeStorageFile`/`fileSize`/
   `fileExists`/`createStorageDirectory`/`removeStoragePath`/`renameStoragePath`
@@ -100,25 +100,25 @@ adheres to the [Haskell Package Versioning Policy](https://pvp.haskell.org).
 - Ported `examples/storage/01-user`, using `forkIO` and `IORef` where the C
   original uses SDL threads, a semaphore and an atomic int.
 
-- New `SDL3.High.Dialog` module: native open/save/folder pickers, in both a
+- New `SDL3.Middle.Dialog` module: native open/save/folder pickers, in both a
   blocking form (`openFile`, `saveFile`, `openFolder`) and an asynchronous one
   taking a continuation. File filters are described with `FileFilter`, and the
   three outcomes are `Chosen`, `Cancelled` and `DialogFailed`.
 - Ported `examples/misc/04-dialog`, completing all four `examples/misc/`
   programs.
 
-- New `SDL3.High.Power` module: `powerInfo` reports battery state, percentage
+- New `SDL3.Middle.Power` module: `powerInfo` reports battery state, percentage
   and remaining time, with `onBattery`/`isCharging`/`hasBattery` for the
   common questions. Unknown values are `Nothing` rather than sentinel
   numbers.
-- New `SDL3.High.Clipboard` module: `copyText`/`pasteText`/`hasText`, the X11
+- New `SDL3.Middle.Clipboard` module: `copyText`/`pasteText`/`hasText`, the X11
   primary selection, and `clipboardMimeTypes`/`readClipboard` for other
   formats.
-- New `SDL3.High.Locale` module: `preferredLocales` returns the user's ordered
+- New `SDL3.Middle.Locale` module: `preferredLocales` returns the user's ordered
   language preferences, with `localeTag` and `matchesLanguage` for picking one.
 - Ported `examples/misc/01-power`, `02-clipboard` and `03-locale`.
 
-- New `SDL3.High.Joystick` module: raw devices addressed by index, for
+- New `SDL3.Middle.Joystick` module: raw devices addressed by index, for
   hardware that is not a gamepad. `JoystickId`, `withJoystick`,
   `joystickAxes`/`joystickButtons`/`joystickHats` for the device's shape,
   `getAxisAt`/`getButtonAt`/`getHatAt` for readings, and a `Hat` type so
@@ -135,7 +135,7 @@ adheres to the [Haskell Package Versioning Policy](https://pvp.haskell.org).
 - Ported `examples/input/gamepad-polling`, `gamepad-events` and
   `gamepad-rumble`.
 
-- New `SDL3.High.Gamepad` module: controllers addressed by role rather than by
+- New `SDL3.Middle.Gamepad` module: controllers addressed by role rather than by
   index. `GamepadId` identifies a pad across reconnections, `withGamepad`
   opens and closes one, `getAxis`/`getButton` read sticks and buttons with
   normalised values, and `rumble`/`setLed` drive the hardware. Enumerations
@@ -145,32 +145,32 @@ adheres to the [Haskell Package Versioning Policy](https://pvp.haskell.org).
   `GamepadAxisEvent`, so hotplug and input events no longer arrive as `Other`.
 - The `Gamepad` subsystem can now be requested from `withSdl`.
 
-- `SDL3.High.Events` now models the rest of the common event types:
+- `SDL3.Middle.Events` now models the rest of the common event types:
   `TextEditingEvent` (input-method composition, with its selection),
   `FingerDown`/`FingerUp`/`FingerMoved` with normalised coordinates and
   pressure, and the drag-and-drop family `DropEnter`/`DropMoved`/
   `DropReceived`/`DropLeft` carrying `DropFile` or `DropText`. Previously these
   all arrived as `Other` with a raw numeric type.
 
-- The ported examples now build on `SDL3.High.App` instead of their own copy
+- The ported examples now build on `SDL3.Middle.App` instead of their own copy
   of the loop: `Examples.Common` is a thin wrapper that turns an example's
   three callbacks into an `App`, so window setup, event dispatch, frame pacing
   and teardown live in one place.
-- New `SDL3.High.App` module: `runApp` supplies the whole application loop —
+- New `SDL3.Middle.App` module: `runApp` supplies the whole application loop —
   subsystem and window setup, event dispatch into a threaded state value,
   frame pacing (`atMost`/`unlimited`), cooperative shutdown with `requestQuit`
   and Escape handling through `isQuitEvent`, and teardown that is safe when a
   callback throws. `runFrames` runs a fixed number of frames headlessly, for
   tests and the example runner.
 
-- New `SDL3.High.Key` module: `Key` is a newtype over SDL's scancode with a
+- New `SDL3.Middle.Key` module: `Key` is a newtype over SDL's scancode with a
   pattern synonym for all 249 keys SDL names (`KeyEscape`, `KeySpace`,
   `KeyA`, `KeyF1`, `KeyKpEnter`, …). `KeyEvent` now carries a `Key` instead
   of a raw `SDL_Scancode`, and `isKey` compares keys directly:
   `KeyDown k | k.key == KeyEscape -> quit`. SDL's `SCANCODE_UP`/`DOWN`
   patterns are exported as `KeyCursorUp`/`KeyCursorDown` to avoid clashing
   with the `KeyUp`/`KeyDown` event constructors.
-- New `SDL3.High.Surface` module: CPU pixel buffers with `withSurface`,
+- New `SDL3.Middle.Surface` module: CPU pixel buffers with `withSurface`,
   `createSurface`, `surfaceSize`, `surfaceFormat`, `surfacePitch`,
   `fillSurface`, `fillSurfaceRect`, `readSurfacePixel`, `loadBmp`, `saveBmp`,
   `convertSurface`, plus `withScreenPixels` and `sampleScreenPixel` for
@@ -206,32 +206,32 @@ Initial release.
 
 ### Added
 
-- `SDL3.High.Init`: `withSdl` session bracketing, a `Subsystem` enumeration,
+- `SDL3.Middle.Init`: `withSdl` session bracketing, a `Subsystem` enumeration,
   app metadata registration, and linked-version reporting.
-- `SDL3.High.Window`: a `Window` handle with bracketed lifetime, a record-based
+- `SDL3.Middle.Window`: a `Window` handle with bracketed lifetime, a record-based
   `WindowConfig`, typed window flags, and size, position, title, visibility,
   fullscreen and window-ID operations.
-- `SDL3.High.Render`: a `Renderer` with bracketed lifetime, colour-clearing,
+- `SDL3.Middle.Render`: a `Renderer` with bracketed lifetime, colour-clearing,
   points, lines, rectangles and batched rectangle drawing, clipping,
   blend-mode selection, logical presentation, VSync control, output-size
   queries, and pixel readback for screenshots and tests.
-- `SDL3.High.Events`: `pollEvent` / `pollEvents`, `waitEvent`, and a typed
+- `SDL3.Middle.Events`: `pollEvent` / `pollEvents`, `waitEvent`, and a typed
   `Event` decoded from SDL's union, covering quit, key, mouse, wheel, text and
   window events. Unmodelled events surface as `Other` so the queue always
   drains.
-- `SDL3.High.Color`: `Color` and `FColor`, a named palette, colour blending and
+- `SDL3.Middle.Color`: `Color` and `FColor`, a named palette, colour blending and
   luminance, and named pixel formats.
-- `SDL3.High.Time`: a monotonic clock (`now`, `nanosSince`), frame pacing
+- `SDL3.Middle.Time`: a monotonic clock (`now`, `nanosSince`), frame pacing
   (`limitFrameRate`, `frameDelay`), sleeping, and second/millisecond
   conversions.
-- `SDL3.High.Geometry`: `Point`, `FPoint`, `Size`, `Rect` and `FRect` with
+- `SDL3.Middle.Geometry`: `Point`, `FPoint`, `Size`, `Rect` and `FRect` with
   containment, intersection and union, conversions to and from SDL's structs,
   and display enumeration with bounds.
 - Errors are reported as `SdlException`, carrying SDL's message text, instead
   of status `Bool`s.
 - All 17 of SDL's `examples/renderer/` programs ported to `example/Examples/`,
   runnable through one `sdl3` executable. Supporting additions to
-  `SDL3.High.Render`: textures (`createTexture`, `createTextureFromSurface`,
+  `SDL3.Middle.Render`: textures (`createTexture`, `createTextureFromSurface`,
   `updateTexture`, `destroyTexture`, `getTextureSize`, `drawTexture`,
   `drawTextureEx`, `drawTextureRotated`, `drawTextureAffine`), texture blend
   and colour modulation, `setDrawColorFloat`, `clearWithCurrent`, viewports,

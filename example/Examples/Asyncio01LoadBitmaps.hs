@@ -17,8 +17,8 @@ import Data.Text qualified as Text
 import Examples.Common qualified as C
 import Examples.Common ()
 
-import SDL3.High
-import SDL3.High.Async qualified as Async
+import SDL3.Middle
+import SDL3.Middle.Async qualified as Async
 
 -- | How many images to load.
 imageCount :: Int

@@ -25,8 +25,8 @@ import Data.Word (Word16, Word64, Word8)
 
 import Examples.Common qualified as C
 
-import SDL3.High
-import SDL3.High.Time qualified as Time
+import SDL3.Middle
+import SDL3.Middle.Time qualified as Time
 
 -- | Screen dimensions, and how much RAM the machine has.
 screenWidth, screenHeight :: Int

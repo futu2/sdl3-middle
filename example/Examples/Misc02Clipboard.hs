@@ -8,15 +8,15 @@ import Data.Text qualified as Text
 import Examples.Common qualified as C
 
 
-import SDL3.High
-import SDL3.High.Time qualified as Time
+import SDL3.Middle
+import SDL3.Middle.Time qualified as Time
 
 example :: C.Example
 example =
   C.mkExample
     "examples/misc/clipboard"
     (Size 640 480)
-    (\_ -> copyText "SDL3.High clipboard example")
+    (\_ -> copyText "SDL3.Middle clipboard example")
     (\_ _ _ -> pure ())
     \env () -> do
       let r = env.renderer
@@ -24,7 +24,7 @@ example =
       clearWithCurrent r
       setDrawColor r (rgb 255 255 255)
       drawDebugText r 8 16 "The clipboard was set to:"
-      drawDebugText r 8 40 "  SDL3.High clipboard example"
+      drawDebugText r 8 40 "  SDL3.Middle clipboard example"
       drawDebugText r 8 72 "Currently on the clipboard:"
       contents <- pasteText
       drawDebugText r 8 96 case contents of

@@ -12,7 +12,7 @@
 -- A named palette covers the colours programs actually reach for, and pixel
 -- formats are wrapped so a format can be passed around without exposing SDL's
 -- numeric encoding.
-module SDL3.High.Color
+module SDL3.Middle.Color
   ( -- * Colours
     Color (..)
   , FColor (..)
@@ -66,7 +66,7 @@ import Data.Word (Word8, Word32)
 import Foreign.Ptr (nullPtr)
 import Foreign.Storable (peek)
 
-import SDL3.High.Internal (check, constPtr, peekTextConst, unConstPtr)
+import SDL3.Middle.Internal (check, constPtr, peekTextConst, unConstPtr)
 import SDL3.Sys.Pixels qualified as SDL
 
 -- | An 8-bit-per-channel colour.
