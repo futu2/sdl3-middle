@@ -16,17 +16,11 @@ import Examples.Common ()
 
 import SDL3.Middle
 
-toneHz :: Float
-toneHz = 440
-
--- | Frames generated per frame of animation: small enough that the buffer
--- never grows without bound.
-chunkFrames :: Int
-chunkFrames = 512
+sampleSpec :: Spec
+sampleSpec = defaultSpec {frequency = 8000}
 
 data State = State
   { stream :: !Stream
-  , phase :: IORef Float
   , totalFrames :: IORef Int
   }
 
@@ -37,16 +31,13 @@ example =
     "examples/audio/simple-playback"
     (Size 640 480)
     (\_ -> do
-      stream <- openPlaybackStream defaultSpec {frequency = 8000}
+      stream <- openPlaybackStream sampleSpec
       resumeStream stream
-      phase <- newIORef 0
-      totalFrames <- newIORef 0
-      pure (State stream phase totalFrames))
+      State stream <$> newIORef 0)
     (\_ state _ -> pure state)
     \env state -> do
       -- Top the buffer up, then draw what has been generated so far.
-      topUp state
-      generated <- readIORef state.totalFrames
+      generated <- topUp state
       let r = env.renderer
       setDrawColor r (rgb 18 22 34)
       clearWithCurrent r
@@ -55,17 +46,13 @@ example =
       drawDebugText r 16 40 ("Frames generated: " <> Text.pack (show generated))
       pure state
 
--- | Append one chunk of sine wave, advancing the phase so successive chunks
--- join without a click.
-topUp :: State -> IO ()
+-- | Fill only the space below the target; keep the oscillator continuous.
+topUp :: State -> IO Int
 topUp state = do
-  start <- readIORef state.phase
-  let increment = 2 * pi * toneHz / 8000
-      samples = [sin (start + increment * fromIntegral i) | i <- [0 .. chunkFrames - 1]]
-  writeIORef state.phase (start + increment * fromIntegral chunkFrames)
-  queueSamples state.stream samples
-  queued <- queuedSamples state.stream
-  -- Keeping the queue short is what keeps latency low.
-  _ <- pure queued
-  readIORef state.totalFrames >>= writeIORef state.totalFrames . (+ chunkFrames)
-  pure ()
+  count <- framesToQueue state.stream sampleSpec 512
+  start <- readIORef state.totalFrames
+  let rate = sampleSpec.frequency
+      sample i = sin (2 * pi * 440 * fromIntegral (i `mod` rate) / fromIntegral rate)
+  queueSamples state.stream (map sample [start .. start + count - 1])
+  writeIORef state.totalFrames (start + count)
+  pure (start + count)

@@ -4,7 +4,23 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to the [Haskell Package Versioning Policy](https://pvp.haskell.org).
 
+### Added
+
+- Run any example with `--frames N` to stop after a fixed number of frames.
+- BytePusher accepts a `.bp` ROM path on the command line.
+
 ### Fixed
+
+- BytePusher now runs on mutable RAM, displays the palette correctly, and
+  idles when no ROM is loaded.
+- The bitmap example uploads generated pixels once per worker. Scoped async
+  loaders cancel their workers, not a separate waiting thread.
+- Fixed audio buffer leaks and rejected mismatched planar lengths. The playback
+  examples refill to a target depth instead of letting queues grow indefinitely.
+- Fixed degenerate affine faces, the orbital texture's row stride, and
+  `gpu-info`'s missing swapchain setup.
+- Bounded app runs now preserve state and honor quit requests just like the
+  regular application loop.
 
 - Eating the first piece of food made the snake jump from length one to three.
   The step moved the snake and *then* asked whether it had eaten, so on the step

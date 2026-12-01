@@ -1,28 +1,23 @@
--- | Entry point for the ported SDL3 examples.
---
--- With no arguments it lists what is available; with a name it runs that one.
--- SDL's own examples live in its @examples/@ directory; each module under
--- @Examples.@ mirrors one of them.
---
--- > sdl3-examples                # list
--- > sdl3-examples renderer/clear # run one
+-- | List or run the ported SDL3 examples.
 module Main (main) where
 
-import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.IO qualified as Text
 import System.Environment (getArgs)
 import System.Exit (exitFailure)
+import System.IO (hPutStrLn, stderr)
+import Text.Read (readMaybe)
 
 import Examples
+import Examples.Demo04Bytepusher qualified as Bytepusher
 
 main :: IO ()
-main = do
-  args <- getArgs
-  case args of
-    [] -> listExamples
-    [name] -> runExample (Text.pack name)
-    _ -> usage
+main = getArgs >>= \case
+  [] -> listExamples
+  ["--help"] -> putStrLn usage >> listExamples
+  "--frames" : count : args
+    | Just n <- readMaybe count, n >= 0 -> runExample (Just n) args
+  args -> runExample Nothing args
 
 listExamples :: IO ()
 listExamples = do
@@ -31,16 +26,17 @@ listExamples = do
  where
   display (name, ex) = Text.putStrLn ("  " <> name <> "  —  " <> ex.title)
 
-runExample :: Text -> IO ()
-runExample name =
-  case findExample name of
-    Just ex -> ex.run
-    Nothing -> do
-      Text.putStrLn ("No such example: " <> name)
-      listExamples
-      exitFailure
+runExample :: Maybe Int -> [String] -> IO ()
+runExample budget args = case args of
+  ["demo/bytepusher", rom] -> execute (Bytepusher.exampleWithRom rom)
+  [name] | Just ex <- findExample (Text.pack name) -> execute ex
+  [name] -> hPutStrLn stderr ("No such example: " <> name) >> invalid
+  _ -> invalid
+ where
+  invalid = hPutStrLn stderr usage >> exitFailure
+  execute ex = case budget of
+    Nothing -> ex.run
+    Just count -> ex.runForFrames count
 
-usage :: IO ()
-usage = do
-  Text.putStrLn "usage: sdl3-examples [example-name]"
-  listExamples
+usage :: String
+usage = "usage: sdl3-middle [--frames N] EXAMPLE [ROM (demo/bytepusher only)]"

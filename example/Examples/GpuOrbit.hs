@@ -121,7 +121,7 @@ build env = do
         }
   meshBytes <- floats meshVertices
   mesh <- Gpu.createBuffer device Gpu.VertexBuffer (ByteString.length meshBytes) meshBytes
-  display <- createTexture env.renderer rgba8888 TextureStreaming (Size (fromIntegral imageSize) (fromIntegral imageSize))
+  display <- createTexture env.renderer rgba32 TextureStreaming (Size (fromIntegral imageSize) (fromIntegral imageSize))
   clock <- newIORef 0
   reported <- newIORef False
   pure (Scene device compute pipeline storage mesh target display clock reported)
@@ -177,7 +177,7 @@ render env scene = do
         ("GPU: " <> show lit <> " of " <> show (imageSize * imageSize) <> " pixels lit")
       writeIORef scene.reported True
   ByteString.useAsCStringLen pixels \(ptr, _) ->
-    updateTexture scene.display (Rect 0 0 (fromIntegral imageSize) (fromIntegral imageSize)) (castPtr ptr) imageSize
+    updateTexture scene.display (Rect 0 0 (fromIntegral imageSize) (fromIntegral imageSize)) (castPtr ptr) (imageSize * 4)
   let r = env.renderer
   setDrawColor r (rgb 0 0 0)
   clearWithCurrent r

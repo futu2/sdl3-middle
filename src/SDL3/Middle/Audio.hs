@@ -40,6 +40,7 @@ module SDL3.Middle.Audio
   , queueSamples
   , queuePlanarSamples
   , queuedSamples
+  , framesToQueue
   , availableSamples
   , flushStream
   , pauseStream
@@ -58,17 +59,19 @@ module SDL3.Middle.Audio
   , streamHandle
   ) where
 
-import Control.Exception (bracket)
+import Control.Exception (bracket, mask)
+import Control.Monad (unless)
 import Data.Int (Int16, Int32)
 import Data.Word (Word8)
 import Data.Text qualified as Text
-import Foreign.Marshal.Alloc (alloca, mallocBytes)
-import Foreign.Marshal.Array (allocaArray)
+import Foreign.Marshal.Alloc (alloca)
+import Foreign.Marshal.Array (withArray, withArrayLen)
 import Foreign.Ptr (FunPtr, Ptr, castFunPtr, castPtr, freeHaskellFunPtr, nullFunPtr, nullPtr, plusPtr)
-import Foreign.Storable (peek, poke, pokeElemOff)
+import Foreign.Storable (peek, poke)
 
-import SDL3.Middle.Internal (check, checkPtr, constPtr, withText)
+import SDL3.Middle.Internal (check, checkPtr, constPtr, failWith, withText)
 import SDL3.Sys.Audio qualified as SDL
+import SDL3.Sys.Stdinc qualified as SDL
 
 -- | The raw SDL stream type.
 type StreamHandle = Ptr SDL.SDL_AudioStream
@@ -191,61 +194,81 @@ withPlaybackStreamCallback spec feed body =
 
 -- | Close a stream, stopping its device.
 closeStream :: Stream -> IO ()
-closeStream (Stream ptr) = SDL.destroyAudioStream ptr
+closeStream (Stream ptr) = SDL.destroyAudioStreamSafe ptr
 
--- | Append samples to the stream's buffer.
---
--- The samples are interleaved and in the stream's own format, so a stereo
--- stream expects @[left, right, left, right, …]@. Returns immediately: this
--- does not wait for the data to play.
+-- | Append normalized, interleaved samples, encoding them in the stream's
+-- input format. SDL copies the samples before this call returns.
 queueSamples :: Stream -> [Float] -> IO ()
-queueSamples (Stream ptr) samples
-  | null samples = pure ()
-  | otherwise = do
-      let count = length samples
-      buffer <- mallocBytes (count * 4) :: IO (Ptr Float)
-      mapM_ (\(i, value) -> pokeElemOff buffer i value) (zip [0 :: Int ..] samples)
-      ok <- SDL.putAudioStreamDataSafe ptr (constPtr (castPtr buffer)) (fromIntegral (count * 4))
-      check "SDL_PutAudioStreamData" ok
+queueSamples _ [] = pure ()
+queueSamples (Stream ptr) samples = do
+  format <- inputFormat ptr
+  withSamples format samples \buffer byteCount -> do
+    bytes <- checkedCount "audio buffer size" byteCount
+    SDL.putAudioStreamDataSafe ptr (constPtr (castPtr buffer)) bytes
+      >>= check "SDL_PutAudioStreamData"
 
--- | Append samples laid out channel-by-channel rather than interleaved.
---
--- Each list holds one channel's samples in order. This is the layout
--- synthesis code naturally produces, and SDL interleaves it on the way out.
+-- | Append samples laid out channel by channel. Each channel must have the
+-- same number of frames; reject ragged input before passing pointers to SDL.
 queuePlanarSamples :: Stream -> [[Float]] -> IO ()
-queuePlanarSamples (Stream ptr) channels
-  | null channels = pure ()
-  | any null channels = pure ()
-  | otherwise =
-      withChannelBuffers channels \arrayPtr channelCount frameTotal _cycle ->
-        SDL.putAudioStreamPlanarDataSafe
-          ptr
-          (constPtr (castPtr arrayPtr))
-          (fromIntegral channelCount)
-          (fromIntegral frameTotal)
+queuePlanarSamples _ [] = pure ()
+queuePlanarSamples (Stream ptr) channels@(first : rest) = do
+  let frames = length first
+  unless (all ((== frames) . length) rest) $
+    failWith "queuePlanarSamples: all channels must have the same length"
+  unless (frames == 0) do
+    frameTotal <- checkedCount "planar frame count" frames
+    channelCount <- checkedCount "planar channel count" (length channels)
+    format <- inputFormat ptr
+    withChannels format channels \buffers ->
+      withArray buffers \arrayPtr ->
+        SDL.putAudioStreamPlanarDataSafe ptr (constPtr (castPtr arrayPtr)) channelCount frameTotal
           >>= check "SDL_PutAudioStreamPlanarData"
-
--- | Allocate one buffer per channel, fill them, and hand the array to the
--- callback. The buffers and the array live for the duration of the call.
-withChannelBuffers :: [[Float]] -> (Ptr (Ptr ()) -> Int -> Int -> [Ptr Float] -> IO a) -> IO a
-withChannelBuffers channelLists action =
-  allocaArray (max 1 (length channelLists)) \arrayPtr -> do
-    buffers <- mapM allocateChannel channelLists
-    mapM_ (\(i, b) -> pokeElemOff arrayPtr i (castPtr b)) (zip [0 :: Int ..] buffers)
-    let frames = case channelLists of
-          (first : _) -> length first
-          -- Unreachable: the guard above returns for any empty channel.
-          [] -> 0
-    action arrayPtr (length channelLists) frames buffers
  where
-  allocateChannel values = do
-    buffer <- mallocBytes (length values * 4) :: IO (Ptr Float)
-    mapM_ (\(i, v) -> pokeElemOff buffer i v) (zip [0 :: Int ..] values)
-    pure buffer
+  withChannels _ [] action = action []
+  withChannels format (samples : more) action =
+    withSamples format samples \buffer _ ->
+      withChannels format more (action . (buffer :))
+
+inputFormat :: StreamHandle -> IO SampleFormat
+inputFormat ptr = alloca \input -> do
+  SDL.getAudioStreamFormatSafe ptr input nullPtr >>= check "SDL_GetAudioStreamFormat"
+  spec <- peek input
+  case [format | format <- [F32, S16, S32, U8], sampleFormatValue format == spec.format] of
+    format : _ -> pure format
+    [] -> failWith "audio stream has an unsupported input format"
+
+checkedCount :: String -> Int -> IO Int32
+checkedCount what n
+  | toInteger n > toInteger (maxBound :: Int32) = failWith (what <> " exceeds SDL's limit")
+  | otherwise = pure (fromIntegral n)
+
+withSamples :: SampleFormat -> [Float] -> (Ptr () -> Int -> IO a) -> IO a
+withSamples format samples action = case format of
+  F32 -> withEncoded 4 samples
+  S16 -> withEncoded 2 (map (fromIntegral . signed 32768) samples :: [Int16])
+  S32 -> withEncoded 4 (map (fromIntegral . signed 2147483648) samples :: [Int32])
+  U8 -> withEncoded 1 (map (fromIntegral . (+ 128) . signed 128) samples :: [Word8])
+ where
+  withEncoded width encoded = withArrayLen encoded \count buffer -> action (castPtr buffer) (count * width)
+  signed :: Integer -> Float -> Integer
+  signed scale value
+    | isNaN value = 0
+    | value <= -1 = negate scale
+    | value >= 1 = scale - 1
+    | otherwise = min (scale - 1) (round (realToFrac value * fromInteger scale :: Double))
 
 -- | Bytes currently waiting to play.
 queuedSamples :: Stream -> IO Int
 queuedSamples (Stream ptr) = fromIntegral <$> SDL.getAudioStreamQueuedSafe ptr
+
+-- | Number of additional frames required to reach a target buffer depth.
+-- Use the same spec that was passed to 'openPlaybackStream'.
+framesToQueue :: Stream -> Spec -> Int -> IO Int
+framesToQueue stream spec target = do
+  bytes <- queuedSamples stream
+  if bytes < 0
+    then failWith "SDL_GetAudioStreamQueued failed"
+    else pure (max 0 (target - frameCount spec bytes))
 
 -- | Bytes that can be queued before the stream blocks.
 availableSamples :: Stream -> IO Int
@@ -285,16 +308,16 @@ getStreamGain (Stream ptr) = SDL.getAudioStreamGainSafe ptr
 loadWav :: FilePath -> IO (Spec, [Float])
 loadWav path =
   withText (Text.pack path) \cpath ->
-    alloca \specPtr -> alloca \dataPtr -> alloca \lengthPtr -> do
+    alloca \specPtr -> alloca \dataPtr -> alloca \lengthPtr -> mask \restore -> do
       ok <- SDL.loadWAVSafe (constPtr cpath) specPtr dataPtr lengthPtr
       check "SDL_LoadWAV" ok
-      spec <- peek specPtr
       rawPtr <- peek dataPtr
-      byteLength <- peek lengthPtr
-      let spec' = fromAudioSpec spec
-          sampleCount = frameCount spec' (fromIntegral byteLength) * max 1 spec'.channels
-      samples <- peekSamples spec' (castPtr rawPtr) sampleCount
-      pure (spec', samples)
+      bracket (pure rawPtr) (SDL.free . castPtr) \samplesPtr -> restore do
+        spec <- fromAudioSpec <$> peek specPtr
+        byteLength <- peek lengthPtr
+        let sampleCount = frameCount spec (fromIntegral byteLength) * max 1 spec.channels
+        samples <- peekSamples spec (castPtr samplesPtr) sampleCount
+        pure (spec, samples)
 
 fromAudioSpec :: SDL.SDL_AudioSpec -> Spec
 fromAudioSpec spec =

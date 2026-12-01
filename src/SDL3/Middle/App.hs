@@ -32,12 +32,14 @@ module SDL3.Middle.App
   , AppT
   , runAppT
   , runAppM
+  , withAppMCallbacks
   , defaultConfig
 
     -- * Running
   , runApp
   , runAppWith
   , runFrames
+  , runAppForFrames
 
     -- * Frame pacing
   , FrameRate
@@ -58,7 +60,7 @@ import Data.IORef (newIORef, readIORef, writeIORef)
 import Data.Text (Text)
 import Prelude hiding (init)
 
-import SDL3.Middle.Events (Event (..), isKey, pollEvents)
+import SDL3.Middle.Events (Event (..), WindowEventType (WindowCloseRequested), isKey, pollEvents)
 import SDL3.Middle.App.Env (AppEnv (..))
 import SDL3.Middle.Geometry (Size (..))
 import SDL3.Middle.Init
@@ -157,6 +159,7 @@ quitting env = readIORef env.quitRequested
 -- calls 'requestQuit'.
 isQuitEvent :: Event -> Bool
 isQuitEvent Quit = True
+isQuitEvent (WindowEvent _ WindowCloseRequested) = True
 isQuitEvent (KeyDown k) = isKey k escapeKey
 isQuitEvent _ = False
 
@@ -199,7 +202,13 @@ runAppM
   -- ^ Draw one frame, updating the state if the frame advances anything.
   -> IO ()
 runAppM description initialise react frame =
-  runApp description
+  runApp (withAppMCallbacks description initialise react frame)
+
+-- | Install monadic callbacks on an app description for use with any runner.
+withAppMCallbacks
+  :: App state -> AppM state () -> (Event -> AppM state ()) -> AppM state () -> App state
+withAppMCallbacks description initialise react frame =
+  description
     { appInit = \env -> do
         (state, _) <- runAppT (initialise >> getState) env (error "runAppM: state read before it was built")
         pure state
@@ -221,7 +230,10 @@ runApp = runAppWith (\_ -> pure ())
 -- The hook is where a program installs anything that needs the renderer, such
 -- as a texture loaded from disk or a font atlas.
 runAppWith :: (AppEnv -> IO ()) -> App state -> IO ()
-runAppWith setup app =
+runAppWith = runWithFrameBudget Nothing
+
+runWithFrameBudget :: Maybe Int -> (AppEnv -> IO ()) -> App state -> IO ()
+runWithFrameBudget budget setup app =
   withSdl (nub ([Video, Events] <> app.appSubsystems)) do
     setAppMetadata
       AppMetadata
@@ -238,11 +250,11 @@ runAppWith setup app =
         setup env
         state <- app.appInit env
         startedAt <- Time.now
-        loop env app startedAt state
+        loop env app startedAt budget state
 
 -- | The loop proper. @startedAt@ anchors 'appDuration'.
-loop :: AppEnv -> App state -> Time.Nanos -> state -> IO ()
-loop env app startedAt state = do
+loop :: AppEnv -> App state -> Time.Nanos -> Maybe Int -> state -> IO ()
+loop env app startedAt budget state = when (maybe True (> 0) budget) do
   frameStart <- Time.now
   events <- pollEvents
   state' <- foldM (app.appEvent env) state events
@@ -253,12 +265,15 @@ loop env app startedAt state = do
     else do
       state'' <- app.appFrame env state'
       present env.renderer
-      elapsed <- Time.nanosSince frameStart
-      case app.appFrameRate of
-        FrameRate Nothing -> pure ()
-        FrameRate (Just fps) -> Time.limitFrameRate fps elapsed
-      stillRunning <- withinDuration app startedAt
-      when stillRunning (loop env app startedAt state'')
+      done <- quitting env
+      when (not done && maybe True (> 1) budget) do
+        case app.appFrameRate of
+          FrameRate Nothing -> pure ()
+          FrameRate (Just fps) -> do
+            elapsed <- Time.nanosSince frameStart
+            Time.limitFrameRate fps elapsed
+        stillRunning <- withinDuration app startedAt
+        when stillRunning (loop env app startedAt (subtract 1 <$> budget) state'')
 
 -- | Has a bounded run used up its time?
 withinDuration :: App state -> Time.Nanos -> IO Bool
@@ -268,28 +283,18 @@ withinDuration app startedAt = case app.appDuration of
     runFor <- Time.toSeconds <$> Time.nanosSince startedAt
     pure (runFor < seconds)
 
--- | Draw exactly @count@ frames and return, without pacing or waiting.
---
--- This is the headless path: it needs no duration, no display and no user, so
--- it is what the example runner and the tests use to prove an application
--- draws without crashing.
+-- | Draw at most @count@ frames using the regular application loop, but
+-- without frame pacing or a wall-clock deadline. The app can still quit early.
+-- Select a headless SDL video driver when running without a display.
 runFrames :: Int -> App state -> IO ()
 runFrames count app =
-  withSdl (nub ([Video, Events] <> app.appSubsystems)) do
-    withWindow (windowConfig app) \win ->
-      withRenderer win \renderer -> do
-        setLogicalSize renderer app.appSize
-        quitRef <- newIORef False
-        version <- getVersion
-        let env = AppEnv {window = win, renderer = renderer, sdlVersion = version, quitRequested = quitRef}
-        state <- app.appInit env
-        mapM_ (\_ -> frameOnce env app state) [1 .. max 0 count]
- where
-  frameOnce env a state = do
-    events <- pollEvents
-    state' <- foldM (a.appEvent env) state events
-    _ <- a.appFrame env state'
-    present env.renderer
+  runWithFrameBudget (Just count) (const (pure ()))
+    app {appFrameRate = unlimited, appDuration = Nothing}
+
+-- | Limit the regular app loop to @count@ frames while retaining its pacing.
+-- Useful for timed animations and demos that need processing time between frames.
+runAppForFrames :: Int -> App state -> IO ()
+runAppForFrames count = runWithFrameBudget (Just count) (const (pure ()))
 
 -- | The window a given 'App' asks for.
 windowConfig :: App state -> WindowConfig

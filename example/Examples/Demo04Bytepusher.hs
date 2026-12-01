@@ -1,206 +1,160 @@
--- | Port of @examples/demo/04-bytepusher@ from SDL3.
---
--- An implementation of the BytePusher virtual machine: 16 MiB of RAM, a
--- 256×256 one-byte-per-pixel screen, 256 audio samples per frame, and a single
--- instruction that copies one byte 65,536 times per frame.
---
--- The C original keeps RAM as a raw byte array and mutates it in place. This
--- port keeps it in a 'ByteString' and rebuilds it per frame with the same
--- semantics, which makes the one instruction easy to read:
---
--- > read 3 bytes at pc  → source address
--- > read 3 bytes at pc+3 → destination
--- > copy ram[source] into ram[destination]
--- > pc = read 3 bytes at pc+6
---
--- No program file is bundled, so without one the machine idles on the help
--- screen exactly as the C original does.
-module Examples.Demo04Bytepusher (example) where
+-- | Port of the SDL BytePusher demo. Pass a ROM as the second argument to
+-- @sdl3-middle demo/bytepusher@. Without a ROM, only the help screen is shown.
+module Examples.Demo04Bytepusher (example, exampleWithRom) where
 
-import Data.Bits (shiftL, (.&.), (.|.))
-import Data.ByteString (ByteString)
+import Control.Monad (replicateM_, when)
+import Data.Bits (clearBit, setBit, shiftL, shiftR, (.|.))
 import Data.ByteString qualified as ByteString
-import Data.IORef (IORef, newIORef, readIORef, writeIORef)
-import Data.Word (Word16, Word64, Word8)
+import Data.Word (Word8, Word16, Word32, Word64)
+import Foreign.ForeignPtr (ForeignPtr, mallocForeignPtrBytes, withForeignPtr)
+import Foreign.Marshal.Utils (copyBytes, fillBytes)
+import Foreign.Ptr (Ptr, castPtr)
+import Foreign.Storable (peekElemOff, pokeElemOff)
+import System.IO (IOMode (ReadMode), withBinaryFile)
 
 import Examples.Common qualified as C
-
 import SDL3.Middle
-import SDL3.Middle.Time qualified as Time
 
--- | Screen dimensions, and how much RAM the machine has.
-screenWidth, screenHeight :: Int
-screenWidth = 256
-screenHeight = 256
-
-ramSize :: Int
+screenSide, ramSize, samplesPerFrame :: Int
+screenSide = 256
 ramSize = 0x1000000
+samplesPerFrame = 256
 
--- | Each frame produces exactly this many audio samples.
-
--- | Well-known addresses, from the BytePusher specification.
-ioPc, ioScreenPage :: Int
-ioPc = 2
-ioScreenPage = 5
-
--- | Registers that point at the screen and audio buffers live just past the
--- fixed IO addresses.
-data Vm = Vm
-  { ram :: !ByteString
-  , keystate :: !Word16
-  , running :: !Bool
-  }
-
-data State = State
-  { vm :: IORef Vm
-, screen :: !Texture
-  , accumulator :: IORef Word64
-  , lastTick :: IORef Word64
-  }
-
-nsPerSecond :: Word64
-nsPerSecond = 1000000000
-
-framesPerSecond :: Word64
+nsPerSecond, framesPerSecond :: Word64
+nsPerSecond = 1_000_000_000
 framesPerSecond = 60
 
+sampleSpec :: Spec
+sampleSpec = defaultSpec {frequency = samplesPerFrame * fromIntegral framesPerSecond}
+
+data Machine = Machine
+  { ram :: !(ForeignPtr Word8)
+  , pixels :: !(ForeignPtr Word32)
+  , screen :: !Texture
+  , audio :: !Stream
+  , keys :: !Word16
+  , accumulator :: !Word64
+  , lastTick :: !Word64
+  }
+
 example :: C.Example
-example =
-  C.mkExampleIn
-    [Audio]
-    "examples/demo/bytepusher"
-    (Size 512 512)
-    (\env -> do
-      screen <- createTexture env.renderer rgba8888 TextureStreaming (Size (fromIntegral screenWidth) (fromIntegral screenHeight))
-      vmRef <- newIORef (Vm (ByteString.replicate ramSize 0) 0 False)
-      accumulator <- newIORef 0
-      lastTick <- newIORef 0
-      pure (State vmRef screen accumulator lastTick))
-    handleEvent
-    \env state -> do
-      stamp <- Time.ticksNS
-      previous <- readIORef state.lastTick
-      writeIORef state.lastTick stamp
-      -- Run as many VM steps as fit in the elapsed time, capped so a long
-      -- pause does not spiral.
-      accumulated <- readIORef state.accumulator
-      let elapsed = stamp - previous
-          total = accumulated + elapsed * framesPerSecond
-          steps = min 5 (total `div` nsPerSecond)
-      writeIORef state.accumulator (total - steps * nsPerSecond)
-      current <- readIORef state.vm
-      let advanced = iterateSteps (fromIntegral steps) current
-      writeIORef state.vm advanced
-      -- Publish the frame to the texture, then draw it.
-      publish state.screen advanced
-      let r = env.renderer
-      setDrawColor r (rgb 0 0 0)
-      clearWithCurrent r
-      drawTexture r state.screen
-      setDrawColor r (rgb 255 255 255)
-      drawDebugText r 8 8 "BytePusher ready."
-      drawDebugText r 8 24 "Run a program by providing a .bp file."
-      pure state
+example = build Nothing
 
--- | Run the single BytePusher instruction a number of times.
-iterateSteps :: Int -> Vm -> Vm
-iterateSteps 0 machine = machine
-iterateSteps n machine = iterateSteps (n - 1) (step machine)
+exampleWithRom :: FilePath -> C.Example
+exampleWithRom = build . Just
 
-
--- | One frame: the VM performs exactly 65,536 byte copies.
---
--- The C original reads four addresses per copy — source, destination, and the
--- next program counter — and mutates RAM in place. This folds the same walk
--- through an immutable buffer.
-step :: Vm -> Vm
-step machine =
-  machine
-    { ram = runProgram (read24 machine.ram ioPc) machine.ram
-    , keystate = machine.keystate
-    , running = True
-    }
+build :: Maybe FilePath -> C.Example
+build rom = C.mkExampleIn subsystems "examples/demo/bytepusher" (Size 512 512)
+  (\env -> traverse (loadMachine env.renderer) rom)
+  (\_ state event -> pure (fmap (handleEvent event) state))
+  \env -> \case
+    Nothing -> do
+      clear env.renderer (rgb 18 22 34)
+      setDrawColor env.renderer (rgb 255 255 255)
+      drawDebugText env.renderer 16 16 "BytePusher: no ROM loaded."
+      drawDebugText env.renderer 16 40 "sdl3-middle demo/bytepusher path.bp"
+      pure Nothing
+    Just vm -> Just <$> drawFrame env.renderer vm
  where
-  runProgram = go (0 :: Int)
+  subsystems = maybe [] (const [Audio]) rom
+
+loadMachine :: Renderer -> FilePath -> IO Machine
+loadMachine renderer path = do
+  rom <- withBinaryFile path ReadMode (\file -> ByteString.hGet file (ramSize + 1))
+  when (ByteString.null rom || ByteString.length rom > ramSize) $
+    ioError (userError "BytePusher ROM must contain between 1 byte and 16 MiB")
+  -- An instruction may start at the last byte of the 24-bit address space.
+  -- The eight padding bytes cover its operands without wrapping them.
+  ram <- mallocForeignPtrBytes (ramSize + 8)
+  withForeignPtr ram \memory -> do
+    fillBytes memory 0 (ramSize + 8)
+    ByteString.useAsCStringLen rom \(source, bytes) -> copyBytes memory (castPtr source) bytes
+  let side = fromIntegral screenSide
+  screen <- createTexture renderer rgba8888 TextureStreaming (Size side side)
+  pixels <- mallocForeignPtrBytes (screenSide * screenSide * 4)
+  audio <- openPlaybackStream sampleSpec
+  setStreamGain audio 0.1
+  resumeStream audio
+  lastTick <- ticksNS
+  pure (Machine ram pixels screen audio 0 nsPerSecond lastTick)
+
+drawFrame :: Renderer -> Machine -> IO Machine
+drawFrame renderer vm = do
+  stamp <- ticksNS
+  -- Keep the remainder, but discard old whole frames after a long pause.
+  let elapsed = min (nsPerSecond `div` 10) (stamp - vm.lastTick)
+      (due, remainder) = (vm.accumulator + elapsed * framesPerSecond) `divMod` nsPerSecond
+  when (due /= 0) $
+    withForeignPtr vm.ram \memory -> do
+      replicateM_ (fromIntegral (min 5 due)) do
+        executeFrame memory vm.keys
+        queueAudio vm.audio memory
+      publishScreen vm memory
+  clear renderer black
+  drawTexture renderer vm.screen
+  pure vm {accumulator = remainder, lastTick = stamp}
+
+executeFrame :: Ptr Word8 -> Word16 -> IO ()
+executeFrame memory keys = do
+  pokeElemOff memory 0 (fromIntegral (keys `shiftR` 8))
+  pokeElemOff memory 1 (fromIntegral keys)
+  read24 memory 2 >>= step (screenSide * screenSide)
+ where
+  step 0 _ = pure ()
+  step !remaining pc = do
+    source <- read24 memory pc
+    destination <- read24 memory (pc + 3)
+    peekElemOff memory source >>= pokeElemOff memory destination
+    -- The copy can modify the next address in this very instruction.
+    next <- read24 memory (pc + 6)
+    step (remaining - 1) next
+
+read24 :: Ptr Word8 -> Int -> IO Int
+read24 memory address = do
+  a <- fromIntegral <$> peekElemOff memory address
+  b <- fromIntegral <$> peekElemOff memory (address + 1)
+  c <- fromIntegral <$> peekElemOff memory (address + 2)
+  pure ((a `shiftL` 16) .|. (b `shiftL` 8) .|. c)
+
+queueAudio :: Stream -> Ptr Word8 -> IO ()
+queueAudio stream memory = do
+  freeFrames <- framesToQueue stream sampleSpec (5 * samplesPerFrame)
+  when (freeFrames >= samplesPerFrame) do
+    high <- fromIntegral <$> peekElemOff memory 6
+    low <- fromIntegral <$> peekElemOff memory 7
+    let offset = (high `shiftL` 16) .|. (low `shiftL` 8)
+    samples <- traverse (fmap normalized . peekElemOff memory) [offset .. offset + samplesPerFrame - 1]
+    queueSamples stream samples
+ where
+  normalized byte = fromIntegral (if n < 128 then n else n - 256) / 128
+   where n = fromIntegral byte :: Int
+
+publishScreen :: Machine -> Ptr Word8 -> IO ()
+publishScreen vm memory = do
+  page <- fromIntegral <$> peekElemOff memory 5
+  withForeignPtr vm.pixels \pixels -> do
+    let rowStart = page * screenSide * screenSide
+        side = fromIntegral screenSide
+    mapM_ (\i -> peekElemOff memory (rowStart + i) >>= pokeElemOff pixels i . palette) [0 .. screenSide * screenSide - 1]
+    updateTexture vm.screen (Rect 0 0 side side) pixels (screenSide * 4)
+ where
+  palette index
+    | index >= 216 = 255
+    | otherwise = (r `shiftL` 24) .|. (g `shiftL` 16) .|. (b `shiftL` 8) .|. 255
    where
-    -- Each iteration carries the buffer forward, because the byte it writes can
-    -- be read by a later copy in the same frame. Passing the original `bytes`
-    -- instead would make every write a no-op — which is exactly the bug this
-    -- shape avoids.
-    go i pc bytes
-      | i >= screenWidth * screenHeight = bytes
-      | otherwise =
-          let srcAddr = read24 bytes pc
-              dstAddr = read24 bytes (pc + 3)
-              next = read24 bytes (pc + 6)
-              updated = writeByteAt dstAddr (ByteString.index bytes (srcAddr `mod` ramSize)) bytes
-           in go (i + 1) next updated
+    i = fromIntegral index :: Word32
+    r = i `div` 36 * 51
+    g = (i `div` 6 `mod` 6) * 51
+    b = (i `mod` 6) * 51
 
--- | Read a big-endian 24-bit address.
-read24 :: ByteString -> Int -> Int
-read24 bytes address =
-  let b0 = fromIntegral (ByteString.index bytes address) :: Int
-      b1 = fromIntegral (ByteString.index bytes (address + 1)) :: Int
-      b2 = fromIntegral (ByteString.index bytes (address + 2)) :: Int
-   in (b0 `shiftL` 16) .|. (b1 `shiftL` 8) .|. b2
-
-writeByteAt :: Int -> Word8 -> ByteString -> ByteString
-writeByteAt address value bytes =
-  ByteString.take (address `mod` ramSize) bytes
-    <> ByteString.singleton value
-    <> ByteString.drop ((address `mod` ramSize) + 1) bytes
-
--- | Copy the visible page into the texture.
-publish :: Texture -> Vm -> IO ()
-publish screen machine = do
-  let pageStart = fromIntegral (ByteString.index machine.ram ioScreenPage) * 0x10000
-      pixels = ByteString.take (screenWidth * screenHeight) (ByteString.drop pageStart machine.ram)
-  -- The screen is one byte per pixel indexing a 256-colour palette; the port
-  -- uploads it as greyscale, which is enough to see output.
-  ByteString.useAsCString pixels \ptr ->
-    updateTexture screen (Rect 0 0 (fromIntegral screenWidth) (fromIntegral screenHeight)) ptr screenWidth
-
-
--- | Keyboard state, packed the way the VM expects.
-handleEvent :: AppEnv -> State -> Event -> IO State
-handleEvent _ state event = do
-  case event of
-    KeyDown k -> setBitIn k.key True
-    KeyUp k -> setBitIn k.key False
-    _ -> pure ()
-  pure state
+handleEvent :: Event -> Machine -> Machine
+handleEvent event vm = case event of
+  KeyDown k -> update setBit k.key
+  KeyUp k -> update clearBit k.key
+  WindowEvent _ WindowFocusLost -> vm {keys = 0}
+  _ -> vm
  where
-  setBitIn k down = do
-    machine <- readIORef state.vm
-    case keyBit k of
-      Nothing -> pure ()
-      Just index -> do
-        let mask = (1 :: Word16) `shiftL` index
-            next
-              | down = machine.keystate .|. mask
-              | otherwise = machine.keystate .&. complement16 mask
-        writeIORef state.vm machine {keystate = next}
-
-complement16 :: Word16 -> Word16
-complement16 value = 0xFFFF - value
-
--- | BytePusher maps the keyboard onto 16 bits, in its own order.
-keyBit :: Key -> Maybe Int
-keyBit k
-  | k == Key0 = Just 0
-  | k == Key1 = Just 1
-  | k == Key2 = Just 2
-  | k == Key3 = Just 3
-  | k == Key4 = Just 4
-  | k == Key5 = Just 5
-  | k == Key6 = Just 6
-  | k == Key7 = Just 7
-  | k == Key8 = Just 8
-  | k == Key9 = Just 9
-  | k == KeyA = Just 10
-  | k == KeyB = Just 11
-  | k == KeyC = Just 12
-  | k == KeyD = Just 13
-  | k == KeyE = Just 14
-  | k == KeyF = Just 15
-  | otherwise = Nothing
+  update bitOn key = case lookup key (zip keyOrder [0 ..]) of
+    Just n -> vm {keys = bitOn vm.keys n}
+    Nothing -> vm
+  keyOrder = [Key0, Key1, Key2, Key3, Key4, Key5, Key6, Key7, Key8, Key9, KeyA, KeyB, KeyC, KeyD, KeyE, KeyF]

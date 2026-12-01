@@ -256,11 +256,10 @@ and returns immediately, so the usual pattern is to top the buffer up once per
 frame rather than from an audio callback — far easier to get right, and enough
 for most games.
 
-The stream is a bracket: leave 'withPlaybackStream' and the device is closed.
-
-**Not wrapped yet:** the callback-based API (`withPlaybackStreamCallback`) and
-planar data. Buffer-topping covers the common cases; sample-accurate synthesis
-would need the callback, which is the next thing to add.
+Leaving `withPlaybackStream` closes the device. Use `framesToQueue` to refill
+only to a target buffer depth instead of appending a fixed chunk per display
+frame. `queuePlanarSamples` accepts a separate list per channel of equal length;
+`withPlaybackStreamCallback` is available for callback-driven playback.
 
 
 ## Rendering
@@ -535,7 +534,7 @@ What the loop gives you, without the boilerplate:
 * `appFrameRate` paces frames (`atMost 60`, or `unlimited`).
 * `appDuration` bounds a run by wall-clock time, for a demo that should
   exit on its own.
-* `runFrames n app` draws exactly `n` frames with no clock and no display,
+* `runFrames n app` draws up to `n` frames without pacing (and stops on quit),
   which is how the tests cover the loop.
 
 ## Ported SDL3 examples
@@ -604,7 +603,7 @@ The ported set:
 | `storage/user` | saving to the user data directory off the main thread |
 | `pen/drawing-lines` | pressure- and tilt-driven strokes |
 | `camera/read-and-draw` | the first camera's frames, drawn each tick |
-| `asyncio/load-bitmaps` | loading files off the main thread |
+| `asyncio/load-bitmaps` | generating bitmap pixels off the render thread, then uploading them |
 | **diagnostics** (not from SDL) | |
 | `gpu-info` | which GPU drivers this machine offers |
 | `cam-info` | camera count, permission and formats |
@@ -644,14 +643,9 @@ include SDL_image, so `sample.png` and `gamepad_front.png` are drawn with
 primitives rather than decoded. `loadWav` covers the one audio format SDL
 decodes by itself.
 
-What "ported" does and does not claim: every example starts, runs its loop and
-draws, and the ones with observable output — the GPU set and the camera — assert
-on the pixels or buffer contents they produce. The rest are verified by
-running them, which catches crashes and outright failures but not a wrong
-colour or a gameplay rule that is subtly off. Two real bugs lived in that gap
-until they were reported: the snake demo's body was never trimmed, and
-`lookAt4` had a sign error that clipped every GPU scene. Both now have
-regression tests; a purely visual mistake would still need a human to spot it.
+The headless library tests exercise SDL and check selected outputs, but do not
+assert on every example's pixels, sound, or input behavior. Some GPU examples
+print or save readbacks for inspection.
 
 ## Running the examples
 
@@ -660,14 +654,21 @@ nix run .#sdl3-middle                     # list what is available
 nix run .#sdl3-middle -- renderer/clear   # run one
 ```
 
-Every example runs until you close its window or press `Esc`. They are also
-exercised headlessly in CI:
+By default, examples run until you close their window or press `Esc`. To run
+one for a fixed frame budget, use `--frames N`. For example:
 
 ```sh
-nix build .#sdl3-middle    # library, executable and test suite; the suite runs under
-                    # SDL's offscreen driver, so no display is needed
+SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy \
+  cabal run exe:sdl3-middle -- --frames 30 renderer/affine-textures
+cabal run exe:sdl3-middle -- demo/bytepusher path/to/game.bp
 ```
 
+BytePusher shows a help screen if no ROM is supplied. The ROM is not included
+in the repository. Examples that require a camera, controller, or GPU display
+still need a suitable device or backend; in particular, `gpu-info` needs a
+video backend capable of presenting a GPU swapchain. A bounded run is a smoke
+test, not proof that the example produced the expected output. The library
+tests use SDL's offscreen video and dummy audio drivers by default.
 
 Two extra flakes outputs are exposed for inspection:
 

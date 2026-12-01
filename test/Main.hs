@@ -2,21 +2,26 @@
 -- SDL calls without needing a display.
 module Main (main) where
 
-import Control.Exception (bracket, try)
+import Control.Concurrent (newEmptyMVar, putMVar, takeMVar)
+import Control.Exception (bracket, finally, try)
 import Data.ByteString qualified as Data.ByteString
 import Data.Either (isLeft)
 import Data.List (nub)
-import Data.IORef (IORef, modifyIORef', newIORef, readIORef)
+import Data.Word (Word8)
+import Data.IORef (IORef, modifyIORef', newIORef, readIORef, writeIORef)
 import System.Directory qualified as System.Directory
 import System.Environment (lookupEnv, setEnv)
 import System.Exit (exitFailure)
+import System.Timeout (timeout)
 import Test.HUnit
 
 import SDL3.Middle
+import SDL3.Middle.Audio qualified as Audio
+import SDL3.Middle.Window qualified as Window
+import SDL3.Middle.Async qualified as Async
 import SDL3.Middle.Gpu qualified as Gpu
 import SDL3.Demo.Snake qualified as Snake
-import Foreign.Marshal.Alloc (alloca)
-import Foreign.Ptr (castPtr)
+import Foreign.Marshal.Array (withArray)
 import SDL3.Middle.Internal (failWith)
 
 main :: IO ()
@@ -24,18 +29,17 @@ main = do
   -- The suite renders for real, so it needs a video driver. Prefer whatever
   -- the caller chose, but fall back to SDL's offscreen driver so it also runs
   -- where no display exists (CI, Nix builds).
-  setupVideoDriver
+  defaultDriver "SDL_VIDEODRIVER" "offscreen"
+  defaultDriver "SDL_AUDIODRIVER" "dummy"
   counts <- runTestTT tests
   if errors counts + failures counts == 0 then pure () else exitFailure
 
--- | Use @SDL_VIDEODRIVER@ if it is set, otherwise select @offscreen@.
-setupVideoDriver :: IO ()
-setupVideoDriver = do
-  current <- lookupEnv "SDL_VIDEODRIVER"
+defaultDriver :: String -> String -> IO ()
+defaultDriver variable fallback = do
+  current <- lookupEnv variable
   case current of
     Just _ -> pure ()
-    Nothing -> setEnv "SDL_VIDEODRIVER" "offscreen"
-
+    Nothing -> setEnv variable fallback
 
 tests :: Test
 tests =
@@ -45,6 +49,7 @@ tests =
     , TestLabel "session" sessionTests
     , TestLabel "gamepad" gamepadTests
     , TestLabel "app" appTests
+    , TestLabel "async" asyncTests
     , TestLabel "render" renderTests
     , TestLabel "surface" surfaceTests
     , TestLabel "events" eventTests
@@ -240,6 +245,18 @@ appTests =
           runFrames 2 (orderingApp order)
           seen <- readIORef order
           assertEqual "order" ["init", "frame", "frame"] seen
+    , "runFrames threads the returned app state through each frame" ~: do
+        frames <- newIORef ([] :: [Int])
+        runFrames 3 (defaultConfig (0 :: Int))
+          { appFrame = \_ n -> modifyIORef' frames (++ [n]) >> pure (n + 1) }
+        readIORef frames >>= assertEqual "successive states" [0, 1, 2]
+    , "runFrames stops after a frame calls requestQuit" ~: do
+        frames <- newIORef (0 :: Int)
+        runFrames 3 (defaultConfig ())
+          { appFrame = \env _ -> modifyIORef' frames (+ 1) >> requestQuit env }
+        readIORef frames >>= assertEqual "frames after quit" 1
+    , "window close requests quit" ~:
+        assertBool "close request" (isQuitEvent (WindowEvent (WindowId 1) WindowCloseRequested))
     , "runFrames 0 initialises but draws nothing" ~:
         withSdl [Video, Events] do
           frames <- newIORef (0 :: Int)
@@ -489,7 +506,36 @@ joystickTests =
           assertEqual "list agrees with hasJoystick" (not (null sticks)) anyPresent
     ]
 
--- | Audio is hard to test without hardware, but the format arithmetic is pure
+asyncTests :: Test
+asyncTests = TestList
+  [ "cancelAll stops and joins the actual workers" ~:
+      Async.withLoader \loader -> do
+        started <- newEmptyMVar
+        hold <- newEmptyMVar
+        finished <- newIORef False
+        job <- Async.submit loader ((putMVar started () >> takeMVar hold) `finally` writeIORef finished True)
+        takeMVar started
+        Async.cancelAll loader
+        readIORef finished >>= assertBool "worker finalizer ran before cancelAll returned"
+        outcome <- timeout 1_000_000 (Async.waitAll [job :: Async.Job ()])
+        assertBool "worker completed by cancellation" (maybe False (all isLeft) outcome)
+  , "pollPending returns finished jobs only once when pending is threaded" ~:
+      Async.withLoader \loader -> do
+        completed <- Async.submit loader (pure (21 :: Int))
+        hold <- newEmptyMVar
+        blocked <- Async.submit loader (takeMVar hold)
+        _ <- Async.waitAll [completed]
+        (arrived, pending) <- Async.pollPending [completed, blocked]
+        assertEqual "first result" [21] [n | Right n <- arrived]
+        assertEqual "one job still pending" 1 (length pending)
+        putMVar hold 42
+        _ <- Async.waitAll pending
+        (arrived', pending') <- Async.pollPending pending
+        assertEqual "second result" [42] [n | Right n <- arrived']
+        assertEqual "nothing pending" 0 (length pending')
+  ]
+
+-- | Test stream operations with SDL's dummy audio device.
 -- and easy to get wrong, so it is worth pinning.
 audioTests :: Test
 audioTests =
@@ -516,6 +562,26 @@ audioTests =
         frameCount defaultSpec 1 ~?= 0
     , "a zero-length buffer has no frames" ~:
         frameCount defaultSpec 0 ~?= 0
+    , "queueSamples encodes samples in the stream input format" ~:
+        withSdl [Audio] $
+          withPlaybackStream defaultSpec {Audio.format = S16} \stream -> do
+            queueSamples stream [0, 0.5, -1, 1]
+            queuedSamples stream >>= assertEqual "four 16-bit samples" 8
+    , "queuePlanarSamples validates lengths before queuing" ~:
+        withSdl [Audio] $
+          withPlaybackStream defaultSpec {channels = 2} \stream -> do
+            result <- try (queuePlanarSamples stream [[0, 0.5], [1]]) :: IO (Either SdlException ())
+            assertBool "ragged input rejected" (isLeft result)
+            queuedSamples stream >>= assertEqual "nothing from ragged input" 0
+            queuePlanarSamples stream [[0, 0.5], [1, -1]]
+            queuedSamples stream >>= assertEqual "two frames of stereo floats" 16
+    , "framesToQueue never refills a full queue" ~:
+        withSdl [Audio] $
+          withPlaybackStream defaultSpec \stream -> do
+            framesToQueue stream defaultSpec 8 >>= assertEqual "empty queue" 8
+            queueSamples stream [0, 0, 0]
+            framesToQueue stream defaultSpec 8 >>= assertEqual "partly filled" 5
+            framesToQueue stream defaultSpec 2 >>= assertEqual "above target" 0
     ]
 
 
@@ -575,6 +641,16 @@ renderTests =
               middle <- readPixel renderer 28 28
               assertEqual "edge red" 255 (edge.r)
               assertEqual "middle red" 0 (middle.r)
+    , "RGBA byte textures preserve row pitch and channel order" ~:
+        withSdl [Video, Events] $
+          withWindow testWindowConfig {Window.size = Size 2 2} \window ->
+            withRenderer window \renderer ->
+              bracket (createTexture renderer rgba32 TextureStreaming (Size 2 2)) destroyTexture \texture -> do
+                withArray ([255,0,0,255, 0,255,0,255, 0,0,255,255, 255,255,255,255] :: [Word8]) \pixels ->
+                  updateTexture texture (Rect 0 0 2 2) pixels 8
+                drawTexture renderer texture
+                withAlpha 255 <$> readPixel renderer 0 0 >>= assertEqual "first row" (rgb 255 0 0)
+                withAlpha 255 <$> readPixel renderer 0 1 >>= assertEqual "second row" (rgb 0 0 255)
     , "pollEvents drains an empty queue" ~:
         withSdl [Video, Events] do
           events <- pollEvents

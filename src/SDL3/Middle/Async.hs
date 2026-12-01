@@ -14,12 +14,12 @@
 -- The shape is a small pool:
 --
 -- > withLoader \loader -> do
--- >   jobs <- mapM (submit loader . loadTexture renderer) paths
+-- >   jobs <- mapM (submit loader . loadFileBytes) paths
 -- >   -- draw frames; each one asks what has arrived
--- >   ready <- poll loader
--- >   mapM_ activate ready
+-- >   (ready, pending) <- pollPending jobs
+-- >   -- Keep pending for the next frame.
 --
--- A loader is safe to poll from a frame loop: 'poll' never blocks.
+-- 'pollPending' does not wait for jobs to finish.
 module SDL3.Middle.Async
   ( -- * Loaders
     Loader
@@ -34,6 +34,7 @@ module SDL3.Middle.Async
     -- * Collecting results
   , pollOne
   , pollEach
+  , pollPending
   , waitAll
   , cancelAll
 
@@ -42,13 +43,13 @@ module SDL3.Middle.Async
   , loadFileText
   ) where
 
-import Control.Concurrent.Async (Async, async, cancel, waitCatch)
+import Control.Concurrent.Async (Async, asyncWithUnmask, cancel, waitCatch)
+import Control.Concurrent.MVar (MVar, modifyMVar, modifyMVarMasked, modifyMVar_, newMVar)
 import Control.Concurrent.Async qualified as Async
-import Control.Exception (SomeException, bracket, catch)
+import Control.Exception (IOException, SomeException, bracket, catch, finally)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as ByteString
-import Control.Monad (void)
-import Data.IORef (IORef, atomicModifyIORef', newIORef, readIORef)
+import Data.IntMap.Strict qualified as IntMap
 
 import Data.Text (Text)
 import Data.Text.Encoding qualified as Text
@@ -60,8 +61,8 @@ newtype Job a = Job (Async a)
 -- | A pool of background work.
 --
 -- The pool tracks what is still running so 'cancelAll' can stop it; results are
--- collected with 'poll' or awaited with 'waitAll'.
-newtype Loader = Loader (IORef [Async ()])
+-- collected with 'pollPending' or awaited with 'waitAll'.
+newtype Loader = Loader (MVar (Int, IntMap.IntMap (IO ())))
 
 -- | Run a body with a loader, cancelling anything still running afterwards.
 withLoader :: (Loader -> IO a) -> IO a
@@ -69,20 +70,18 @@ withLoader body = bracket newLoader cancelAll body
 
 -- | Create an empty loader.
 newLoader :: IO Loader
-newLoader = Loader <$> newIORef []
+newLoader = Loader <$> newMVar (0, IntMap.empty)
 
--- | Queue a job and return a handle to it. Returns before the job starts.
+-- | Start a job and return a handle without waiting for its result.
 --
 -- An exception inside the job is captured by the 'Job' and reported when the
 -- result is collected; it does not kill the program.
 submit :: Loader -> IO a -> IO (Job a)
-submit (Loader running) action = do
-  worker <- async action
-  -- The loader only needs to be able to cancel, so it keeps a handle on the
-  -- same work independent of the caller's result type.
-  tracker <- async (void (waitCatch worker))
-  atomicModifyIORef' running \current -> (tracker : current, ())
-  pure (Job worker)
+submit (Loader running) action =
+  modifyMVarMasked running \(key, active) -> do
+    let unregister = modifyMVar_ running \(next, jobs) -> pure (next, IntMap.delete key jobs)
+    worker <- asyncWithUnmask \unmask -> unmask action `finally` unregister
+    pure ((key + 1, IntMap.insert key (cancel worker) active), Job worker)
 
 -- | Queue several jobs at once.
 submitMany :: Loader -> [IO a] -> IO [Job a]
@@ -93,16 +92,20 @@ submitMany loader = mapM (submit loader)
 -- Returns the results in an order that is unspecified but never contains a job
 -- that is still running.
 pollEach :: Loader -> [Job a] -> IO [Either SomeException a]
-pollEach _ = go []
+pollEach _ jobs = fst <$> pollPending jobs
+
+-- | Partition jobs into finished results and the jobs still pending. Pass
+-- only the second list back on the next poll to handle each result once.
+pollPending :: [Job a] -> IO ([Either SomeException a], [Job a])
+pollPending = go [] []
  where
-  go acc [] = pure (reverse acc)
-  go acc (Job worker : rest) = do
+  go results pending [] = pure (reverse results, reverse pending)
+  go results pending (job@(Job worker) : rest) = do
     outcome <- Async.poll worker
     case outcome of
-      Nothing -> go acc rest
-      Just result -> go (result : acc) rest
+      Nothing -> go results (job : pending) rest
+      Just result -> go (result : results) pending rest
 
--- | Collect one job if it has finished.
 -- | Collect one job if it has finished.
 pollOne :: Loader -> Job a -> IO (Maybe (Either SomeException a))
 pollOne _ (Job worker) = Async.poll worker
@@ -111,12 +114,12 @@ pollOne _ (Job worker) = Async.poll worker
 waitAll :: [Job a] -> IO [Either SomeException a]
 waitAll = mapM \(Job worker) -> waitCatch worker
 
--- | Cancel everything this loader started.
+-- | Cancel and wait for the jobs that are active when this call takes its
+-- snapshot. Work submitted concurrently after that point is not cancelled.
 cancelAll :: Loader -> IO ()
 cancelAll (Loader running) = do
-  current <- readIORef running
-  atomicModifyIORef' running \_ -> ([], ())
-  mapM_ cancel current
+  active <- modifyMVar running \(next, jobs) -> pure ((next, IntMap.empty), jobs)
+  sequence_ active
 
 -- | Read a whole file, or 'Nothing' when it cannot be read.
 --
@@ -128,7 +131,7 @@ loadFileBytes path =
       size <- hFileSize handle
       ByteString.hGet handle (fromIntegral size)
   )
-    `catch` \(_ :: SomeException) -> pure Nothing
+    `catch` \(_ :: IOException) -> pure Nothing
 
 -- | Read a file as UTF-8 text, or 'Nothing' when it cannot be read or decoded.
 loadFileText :: FilePath -> IO (Maybe Text)

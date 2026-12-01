@@ -12,7 +12,7 @@
 -- the two side by side.
 module Examples.Common
   ( -- * Examples
-    Example (title, size, run)
+    Example (..)
 
     -- * Building an example
   , mkExample
@@ -28,7 +28,6 @@ module Examples.Common
 
     -- * Helpers the C examples share
   , checkerTexture
-  , checkerPixels
   , rgbF
   , oscillatingScale
   ) where
@@ -36,8 +35,9 @@ module Examples.Common
 import Data.List (nub)
 import Data.Text (Text)
 import Data.Word (Word32, Word64)
-import Foreign.Marshal.Alloc (mallocBytes)
-import Foreign.Ptr (Ptr, castPtr)
+import Control.Exception (bracketOnError)
+import Foreign.Marshal.Array (allocaArray)
+import Foreign.Ptr (Ptr)
 import Foreign.Storable (pokeElemOff)
 
 import SDL3.Middle
@@ -57,6 +57,7 @@ data Example = Example
   , -- | The SDL subsystems this example needs.
     subsystems :: [Subsystem]
   , run :: IO ()
+  , runForFrames :: Int -> IO ()
   }
 
 -- | Build an 'Example' from the same three callbacks the C originals use.
@@ -120,28 +121,27 @@ build
   -> (AppEnv -> state -> Event -> IO state)
   -> (AppEnv -> state -> IO state)
   -> Example
-build subsystemsOfArg exampleTitle logicalSize onInit onEvent onFrame =
-  Example
-    { title = exampleTitle
-    , size = logicalSize
-    , subsystems = [Video, Events]
-    , run =
-        runApp
-          App
-            { appTitle = exampleTitle
-            , appSize = logicalSize
-            , appResizable = True
-            , appInit = onInit
-            , appEvent = onEvent
-            , appFrame = onFrame
-            , appSubsystems = subsystemsOf
-            , appFrameRate = atMost 60
-            -- The C examples run until the user closes them, so does this.
-            , appDuration = Nothing
-            }
+build requested exampleTitle logicalSize onInit onEvent onFrame =
+  fromApp App
+    { appTitle = exampleTitle
+    , appSize = logicalSize
+    , appResizable = True
+    , appInit = onInit
+    , appEvent = onEvent
+    , appFrame = onFrame
+    , appSubsystems = requested
+    , appFrameRate = atMost 60
+    , appDuration = Nothing
     }
- where
-  subsystemsOf = subsystemsOfArg
+
+fromApp :: App state -> Example
+fromApp app = Example
+  { title = app.appTitle
+  , size = app.appSize
+  , subsystems = nub ([Video, Events] <> app.appSubsystems)
+  , run = runApp app
+  , runForFrames = \count -> runAppForFrames count app
+  }
 
 -- | A float colour from 0-255 components.
 rgbF :: Int -> Int -> Int -> FColor
@@ -162,26 +162,29 @@ oscillatingScale ms =
 --
 -- This stands in for the @sample.png@ the C examples load: the bindings do
 -- not include SDL_image, so examples that need an image generate one.
-checkerPixels :: Int -> Int -> Int -> IO (Ptr Word32)
-checkerPixels width height cell = do
-  buf <- mallocBytes (max 1 (width * height * 4))
-  mapM_ (write buf) [0 .. width * height - 1]
-  pure (castPtr buf)
+withCheckerPixels :: Int -> Int -> Int -> (Ptr Word32 -> IO a) -> IO a
+withCheckerPixels width height cell action =
+  allocaArray (width * height) \pixels -> do
+    mapM_ (write pixels) [0 .. width * height - 1]
+    action pixels
  where
-  write buf i = do
+  write pixels i = do
     let x = i `mod` width
         y = i `div` width
         on = ((x `div` cell) + (y `div` cell)) `mod` 2 == 0
-        c = if on then 0xFFFFFFFF else 0xFF3F6FA8
-    pokeElemOff (buf :: Ptr Word32) i c
+        colour = if on then 0xFFFFFFFF else 0x3F6FA8FF
+    pokeElemOff pixels i colour
 
 -- | Build a texture holding a checkerboard.
 checkerTexture :: Renderer -> Int -> Int -> IO Texture
-checkerTexture renderer width height = do
-  pixels <- checkerPixels width height 32
-  tex <- createTexture renderer rgba8888 TextureStatic (Size (fromIntegral width) (fromIntegral height))
-  updateTexture tex (Rect 0 0 (fromIntegral width) (fromIntegral height)) pixels (width * 4)
-  pure tex
+checkerTexture renderer width height =
+  withCheckerPixels width height 32 \pixels ->
+    bracketOnError (createTexture renderer rgba8888 TextureStatic (Size w h)) destroyTexture \tex -> do
+      updateTexture tex (Rect 0 0 w h) pixels (width * 4)
+      pure tex
+ where
+  w = fromIntegral width
+  h = fromIntegral height
 
 -- | Build an example whose callbacks run in 'AppM'.
 --
@@ -198,23 +201,7 @@ mkExampleM
   -> AppM state ()
   -- ^ Draw one frame.
   -> Example
-mkExampleM exampleTitle logicalSize onInit onEvent onFrame =
-  (mkExample exampleTitle logicalSize (\_ -> pure ()) (\_ s _ -> pure s) (\_ s -> pure s))
-    { run = runAppM described (putState =<< onInit) onEvent onFrame
-    }
- where
-  described =
-    App
-      { appTitle = exampleTitle
-      , appSize = logicalSize
-      , appResizable = True
-      , appInit = \_ -> error "mkExampleM builds the state through runAppM"
-      , appEvent = \_ s _ -> pure s
-      , appFrame = \_ s -> pure s
-      , appSubsystems = [Video, Events]
-      , appFrameRate = atMost 60
-      , appDuration = Nothing
-      }
+mkExampleM = mkExampleMIn []
 
 -- | 'mkExampleM' for an example that needs subsystems beyond video and events.
 mkExampleMIn
@@ -225,7 +212,11 @@ mkExampleMIn
   -> (Event -> AppM state ())
   -> AppM state ()
   -> Example
-mkExampleMIn extraSubsystems title' logicalSize onInit onEvent onFrame =
-  (mkExampleM title' logicalSize onInit onEvent onFrame)
-    { subsystems = nub ([Video, Events] <> extraSubsystems)
+mkExampleMIn extraSubsystems exampleTitle logicalSize onInit onEvent onFrame =
+  fromApp (withAppMCallbacks description (putState =<< onInit) onEvent onFrame)
+ where
+  description = (defaultConfig (error "mkExampleM: state not yet initialised"))
+    { appTitle = exampleTitle
+    , appSize = logicalSize
+    , appSubsystems = extraSubsystems
     }

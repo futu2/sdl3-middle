@@ -39,6 +39,7 @@ module SDL3.Middle.Gpu
   , CommandBuffer
   , acquireCommandBuffer
   , submitCommandBuffer
+  , cancelCommandBuffer
   , SwapchainImage (..)
   , acquireSwapchain
 
@@ -138,7 +139,7 @@ import Data.Text qualified as Data.Text
 import Foreign.C.Types (CChar)
 import Foreign.Ptr (Ptr, castPtr, nullPtr, plusPtr)
 
-import SDL3.Middle.Color (rgba8888)
+import SDL3.Middle.Color (rgba32)
 import SDL3.Middle.Geometry (Size (..))
 import SDL3.Middle.Internal (check, checkPtr, constPtr, peekTextConst, withText)
 import SDL3.Middle.Surface (saveBmp, surfacePixels, withSurface)
@@ -282,6 +283,11 @@ submitCommandBuffer :: CommandBuffer -> IO ()
 submitCommandBuffer (CommandBuffer ptr) =
   SDL.submitGPUCommandBufferSafe ptr >>= check "SDL_SubmitGPUCommandBuffer"
 
+-- | Discard a command buffer that has not acquired a swapchain image.
+cancelCommandBuffer :: CommandBuffer -> IO ()
+cancelCommandBuffer (CommandBuffer ptr) =
+  SDL.cancelGPUCommandBufferSafe ptr >>= check "SDL_CancelGPUCommandBuffer"
+
 -- | A swap chain texture handed out for one frame, with the window's real size.
 data SwapchainImage = SwapchainImage
   { texture :: !(Ptr SDL.SDL_GPUTexture)
@@ -292,21 +298,19 @@ data SwapchainImage = SwapchainImage
 -- | Acquire the texture to render this frame into.
 --
 -- Returns 'Nothing' when the window is minimised or otherwise cannot present;
--- a frame should then be skipped rather than treated as an error.
+-- a frame should then be skipped. An actual SDL failure throws.
 acquireSwapchain :: CommandBuffer -> Window -> IO (Maybe SwapchainImage)
 acquireSwapchain (CommandBuffer cmd) window =
   alloca \texturePtr -> alloca \widthPtr -> alloca \heightPtr -> do
-    ok <- SDL.waitAndAcquireGPUSwapchainTextureSafe cmd (windowHandle window) texturePtr widthPtr heightPtr
-    if not ok
+    SDL.waitAndAcquireGPUSwapchainTextureSafe cmd (windowHandle window) texturePtr widthPtr heightPtr
+      >>= check "SDL_WaitAndAcquireGPUSwapchainTexture"
+    image <- peek texturePtr
+    if image == nullPtr
       then pure Nothing
       else do
-        image <- peek texturePtr
-        if image == nullPtr
-          then pure Nothing
-          else do
-            w <- peek widthPtr
-            h <- peek heightPtr
-            pure (Just (SwapchainImage image (fromIntegral w) (fromIntegral h)))
+        width <- fromIntegral <$> peek widthPtr
+        height <- fromIntegral <$> peek heightPtr
+        pure (Just (SwapchainImage image width height))
 
 -- | Where a render pass writes.
 data ColorTarget = ColorTarget
@@ -764,7 +768,7 @@ readTexture (Device device) (GpuTexture texture) w h =
 saveTextureBmp :: Device -> GpuTexture -> Int -> Int -> FilePath -> IO ()
 saveTextureBmp device texture w h path = do
   pixels <- readTexture device texture w h
-  withSurface (Size (fromIntegral w) (fromIntegral h)) rgba8888 \surface -> do
+  withSurface (Size (fromIntegral w) (fromIntegral h)) rgba32 \surface -> do
     (dest, pitch) <- surfacePixels surface
     ByteString.useAsCStringLen pixels \(src, _) -> do
       -- Row by row: a surface's pitch can exceed the row width.

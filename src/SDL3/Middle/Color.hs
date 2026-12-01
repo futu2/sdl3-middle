@@ -45,6 +45,7 @@ module SDL3.Middle.Color
     -- * Pixel formats
   , PixelFormat (..)
   , rgba8888
+  , rgba32
   , argb8888
   , abgr8888
   , bgra8888
@@ -167,6 +168,10 @@ abgr8888 = PixelFormat SDL.SDL_PIXELFORMAT_ABGR8888
 bgra8888 = PixelFormat SDL.SDL_PIXELFORMAT_BGRA8888
 rgb888 = PixelFormat SDL.SDL_PIXELFORMAT_XRGB8888
 rgb565 = PixelFormat SDL.SDL_PIXELFORMAT_RGB565
+
+-- | An RGBA byte array (R, G, B, A in memory), not a packed word.
+rgba32 :: PixelFormat
+rgba32 = PixelFormat SDL.SDL_PIXELFORMAT_RGBA32
 
 -- | Human-readable name, e.g. @SDL_PIXELFORMAT_RGBA8888@.
 formatName :: PixelFormat -> IO Text

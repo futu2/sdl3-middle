@@ -12,12 +12,12 @@ import Examples.Common ()
 
 import SDL3.Middle
 
-chunkFrames :: Int
-chunkFrames = 256
+sampleSpec :: Spec
+sampleSpec = defaultSpec {frequency = 8000, channels = 2}
 
 data State = State
   { stream :: !Stream
-  , phase :: IORef Float
+  , phase :: IORef Int
   }
 
 example :: C.Example
@@ -27,18 +27,21 @@ example =
     "examples/audio/planar-data"
     (Size 640 480)
     (\_ -> do
-      stream <- openPlaybackStream defaultSpec {frequency = 8000, channels = 2}
+      stream <- openPlaybackStream sampleSpec
       resumeStream stream
       phase <- newIORef 0
       pure (State stream phase))
     (\_ state _ -> pure state)
     \env state -> do
+      count <- framesToQueue state.stream sampleSpec 512
       start <- readIORef state.phase
-      -- Two channels, generated separately: left a fifth up, right a fifth down.
-      let left = [sin ((start + 2 * pi * 440 * fromIntegral i / 8000)) * 0.3 | i <- [0 .. chunkFrames - 1]]
-          right = [sin ((start + 2 * pi * 660 * fromIntegral i / 8000)) * 0.3 | i <- [0 .. chunkFrames - 1]]
-      queuePlanarSamples state.stream [left, right]
-      writeIORef state.phase (start + 2 * pi * 440 * fromIntegral chunkFrames / 8000)
+      let rate = sampleSpec.frequency
+          samples frequency =
+            [ sin (2 * pi * frequency * fromIntegral (i `mod` rate) / fromIntegral rate) * 0.3
+            | i <- [start .. start + count - 1]
+            ]
+      queuePlanarSamples state.stream [samples 440, samples 660]
+      writeIORef state.phase ((start + count) `mod` rate)
       let r = env.renderer
       setDrawColor r (rgb 18 22 34)
       clearWithCurrent r

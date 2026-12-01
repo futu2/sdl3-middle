@@ -5,7 +5,7 @@
 -- corners land, which is exactly what the projection produces.
 module Examples.Renderer19AffineTextures (example) where
 
-import Data.Bits (complement, testBit, xor, (.&.), (.|.))
+import Data.Bits (complement, shiftL, testBit, xor, (.&.), (.|.))
 
 import Examples.Common qualified as C
 import Examples.Common (checkerTexture)
@@ -98,5 +98,4 @@ drawFace r texture mat projected i =
           else
             let fix k = if oddFace then k else k `xor` 7
              in Just (fix originBit, fix rightBit, fix downBit)
-  shiftL x n = x `div` (2 ^ n)
 
