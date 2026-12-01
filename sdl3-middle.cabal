@@ -29,6 +29,7 @@ extra-source-files:
     example/shaders/*.vert
     example/assets/README.md
     docs/example-audit.md
+    docs/haskell-api-design.md
     tools/example-audit/run.py
     tools/example-audit/probe.c
     tools/example-audit/png-compat.h

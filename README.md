@@ -12,8 +12,9 @@ This package is the layer above it — "middle" because it sits between the C
 and your program: it owns the SDL shapes but not yours. It keeps the coverage
 but changes the shape:
 
-* **No raw pointers in the public API.** You get `Window`, `Renderer` and
-  `Event` values, and `withWindow` / `withRenderer` bracket their lifetimes.
+* **Opaque handles for ordinary use.** You get `Window` and `Renderer` values,
+  and `withWindow` / `withRenderer` bracket their lifetimes. Raw accessors are
+  available for calls the wrapper doesn't cover.
 * **Failures throw.** SDL reports errors with a `false` return and a
   thread-local message string. Here that becomes an `SdlException` carrying
   the message, so a broken call cannot be silently ignored.
@@ -28,15 +29,15 @@ but changes the shape:
 
 ```haskell
 {-# LANGUAGE BlockArguments #-}
-{-# LANGUAGE OverloadedRecordDot #-}
 {-# LANGUAGE OverloadedStrings #-}
 
 import SDL3.Middle
-import SDL3.Middle.Time qualified as Time
+import qualified SDL3.Middle.Time as Time
+import qualified SDL3.Middle.Window as Window
 
 main :: IO ()
 main = withSdl [Video, Events] do
-  withWindow defaultWindowConfig {title = "hello", size = Size 640 480} \win ->
+  withWindow defaultWindowConfig {Window.title = "hello", Window.size = Size 640 480} \win ->
     withRenderer win \renderer -> frameLoop renderer
  where
   frameLoop renderer = do
@@ -63,8 +64,8 @@ main = withSdl [Video, Events] do
 when the body throws. `withWindow` and `withRenderer` do the same for their
 resources.
 
-Note the record syntax: `title` and `size` need no type prefix on the
-construction side, because the config's type is known from `withWindow`.
+The `Window` qualifier disambiguates config fields such as `size` when using
+the umbrella import.
 
 ## Modules
 
@@ -424,16 +425,20 @@ those names across types unless selectors are disabled. They are, so the names
 stay short and access is unambiguous through the type:
 
 ```haskell
-import SDL3.Middle
+{-# LANGUAGE OverloadedStrings #-}
 
-main = withSdl [Video] do
-  win <- createWindow defaultWindowConfig {title = "hi", size = Size 640 480}
-  Size w h <- getWindowSize win
-  let centre = Point (w `div` 2) (h `div` 2)
+import SDL3.Middle
+import qualified SDL3.Middle.Window as Window
+
+main :: IO ()
+main = withSdl [Video] $
+  withWindow defaultWindowConfig {Window.title = "hi", Window.size = Size 640 480} $ \win -> do
+    Size w h <- getWindowSize win
+    print (Point (w `div` 2) (h `div` 2))
 ```
 
-`win.size`, `colour.r`, `rect.w` all work, and `Size`/`Point`/`Rect` never leak
-a `_size`/`_rect` prefix into call sites.
+Use record dot for reads such as `colour.r` and `rect.w`. Qualify field names
+in updates when several imported types use the same names.
 
 **Geometry composes.** `Point`, `FPoint` and `Size` are `Semigroup`s, so
 offsets accumulate with `<>` or `mconcat`, and moving a rectangle is a
@@ -471,8 +476,8 @@ Control.Exception.try (createWindow cfg) :: IO (Either SdlException Window)
 sdlExceptionMessage exception
 ```
 
-**Resources are bracketed and pixels have an owner.** Anything SDL allocates
-has a `with…` function that frees it, so a callback cannot leak:
+**Resources are bracketed and pixels have an owner.** Prefer `with…` functions
+where available. They release the resource whether the callback returns or throws:
 
 ```haskell
 withSdl [Video] $ withWindow cfg \win ->     -- SDL_Quit, SDL_DestroyWindow
@@ -482,8 +487,8 @@ withSdl [Video] $ withWindow cfg \win ->     -- SDL_Quit, SDL_DestroyWindow
         saveBmp "screenshot.bmp" shot
 ```
 
-A readback used to hand back a bare pointer the caller had to remember to
-free; `withScreenPixels` makes that impossible to get wrong.
+Use the handle only inside its callback. The type does not prevent you from
+returning it, but the resource will already have been released when you do.
 
 **Timing is a first-class module.** Frame loops need elapsed time and a cap;
 `SDL3.Middle.Time` supplies both, so examples do not hand-roll clocks:
@@ -500,38 +505,53 @@ limitFrameRate 60 elapsed
 
 `SDL3.Middle.App` turns the standard SDL loop into a value. You describe the
 application; the library supplies setup, event dispatch, frame pacing, and
-teardown in the right order:
+teardown in the right order. Keep the model update pure and use `IO` to draw it:
 
 ```haskell
-{-# LANGUAGE BlockArguments #-}
 {-# LANGUAGE OverloadedRecordDot #-}
+{-# LANGUAGE OverloadedStrings #-}
 
 import SDL3.Middle
 
-data World = World {ball :: FPoint, speed :: FPoint}
-
 main :: IO ()
-main =
-  runApp (defaultConfig (World (FPoint 100 100) (FPoint 120 90)))
-    { appTitle = "bounce"
-    , appSize = Size 640 480
-    , appFrame = \app world -> do
-        clear app.renderer (rgb 18 22 34)
-        setDrawColor app.renderer crimson
-        fillRect app.renderer (FRect world.ball.x world.ball.y 32 32)
+main = runApp app
+
+app :: App Float
+app =
+  (defaultConfig 288)
+    { appTitle = "move a box with the arrow keys"
+    , appEvent = \_ x event -> pure (moveBox event x)
+    , appFrame = \env x -> drawBox env.renderer x >> pure x
     }
+
+moveBox :: Event -> Float -> Float
+moveBox (KeyDown key) x
+  | isKey key KeyLeft = max 0 (x - 12)
+  | isKey key KeyRight = min 576 (x + 12)
+moveBox _ x = x
+
+drawBox :: Renderer -> Float -> IO ()
+drawBox renderer x = do
+  clear renderer (rgb 18 22 34)
+  setDrawColor renderer crimson
+  fillRect renderer (FRect x 208 64 64)
 ```
 
 What the loop gives you, without the boilerplate:
 
 * `withSdl`, `withWindow` and `withRenderer` are bracketed, so a throwing
   callback still tears everything down.
-* `Quit` and Escape stop the loop; anything else, call `requestQuit`.
+* `Quit`, window close, and Escape stop the loop; to stop for another reason,
+  call `requestQuit`.
 * `appFrameRate` paces frames (`atMost 60`, or `unlimited`).
 * `appDuration` bounds a run by wall-clock time, for a demo that should
   exit on its own.
 * `runFrames n app` draws up to `n` frames without pacing (and stops on quit),
   which is how the tests cover the loop.
+
+Use `withSdl` and the individual operations directly when you need a different
+loop. See [Haskell API design notes](docs/haskell-api-design.md) for a proposed
+separation of the thin bindings from the optional app runner.
 
 ## Ported SDL3 examples
 
