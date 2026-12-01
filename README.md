@@ -1,4 +1,4 @@
-# sdl3
+# sdl3-middle
 
 Middle-level, idiomatic Haskell bindings to [SDL3](https://libsdl.org), built
 on [`sdl3-bindgen-sys`](https://hackage.haskell.org/package/sdl3-bindgen-sys).
@@ -410,7 +410,7 @@ full argument list where instancing is actually wanted.
 ### Seeing it work
 
 The GPU examples verify themselves by reading pixels back and printing them, so
-`nix run .#sdl3 -- gpu-depth` prints the overlapping centre with and without
+`nix run .#sdl3-middle -- gpu-depth` prints the overlapping centre with and without
 depth testing rather than only opening a window:
 
 ```
@@ -545,8 +545,8 @@ SDL ships 40 examples, and all 40 are ported as modules under
 share one executable:
 
 ```sh
-nix run .#sdl3                # list what is available
-nix run .#sdl3 -- renderer/clear   # run one
+nix run .#sdl3-middle                # list what is available
+nix run .#sdl3-middle -- renderer/clear   # run one
 ```
 
 The ported set:
@@ -616,8 +616,8 @@ All 40 programs in SDL's `examples/` directory have been ported, plus seven
 diagnostics of this library's own. All 47 run through one executable:
 
 ```sh
-nix run .#sdl3                  # list them
-nix run .#sdl3 -- demo/snake    # run one
+nix run .#sdl3-middle                  # list them
+nix run .#sdl3-middle -- demo/snake    # run one
 ```
 
 | SDL directory | Ported |
@@ -656,15 +656,15 @@ regression tests; a purely visual mistake would still need a human to spot it.
 ## Running the examples
 
 ```sh
-nix run .#sdl3                     # list what is available
-nix run .#sdl3 -- renderer/clear   # run one
+nix run .#sdl3-middle                     # list what is available
+nix run .#sdl3-middle -- renderer/clear   # run one
 ```
 
 Every example runs until you close its window or press `Esc`. They are also
 exercised headlessly in CI:
 
 ```sh
-nix build .#sdl3    # library, executable and test suite; the suite runs under
+nix build .#sdl3-middle    # library, executable and test suite; the suite runs under
                     # SDL's offscreen driver, so no display is needed
 ```
 
@@ -687,8 +687,8 @@ nix develop          # GHC 9.12, cabal, SDL3 and its pkg-config closure
 cabal build all
 cabal test
 
-nix run .#gen-cabal  # regenerate sdl3.cabal from flake.nix (hpack)
-nix build .#sdl3     # build library + executable + tests through Nix
+nix run .#gen-cabal  # regenerate sdl3-middle.cabal from flake.nix (hpack)
+nix build .#sdl3-middle     # build library + executable + tests through Nix
 ```
 
 The cabal file is **generated**: package metadata, modules, dependencies and

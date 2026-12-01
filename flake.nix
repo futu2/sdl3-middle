@@ -1,5 +1,5 @@
 {
-  description = "sdl3 — high-level, idiomatic Haskell bindings to SDL3";
+  description = "sdl3-middle — middle-level, idiomatic Haskell bindings to SDL3";
 
   inputs = {
     nixpkgs.url = "github:nixos/nixpkgs/nixos-unstable";
@@ -78,7 +78,7 @@
 
     project = hix {
       base = ./.;
-      name = "sdl3";
+      name = "sdl3-middle";
 
       # SDL3 requires GHC 9.12 or newer.
       compiler = "ghc912";
@@ -95,15 +95,16 @@
         ghc-options = ["-Wall"];
         dependencies = ["base"];
         meta = {
-          synopsis = "High-level, idiomatic Haskell bindings to SDL3";
+          synopsis = "Middle-level, idiomatic Haskell bindings to SDL3";
           category = "Graphics";
-          homepage = "https://github.com/sdl3-hs/sdl3";
-          bug-reports = "https://github.com/sdl3-hs/sdl3/issues";
+          homepage = "https://github.com/futu2/sdl3-middle";
+          bug-reports = "https://github.com/futu2/sdl3-middle/issues";
+          license-file = "LICENSE";
           extra-source-files = ["README.md" "CHANGELOG.md"];
         };
       };
 
-      packages.sdl3 = {
+      packages.sdl3-middle = {
         src = ./.;
 
         # SDL3 for the runtime and for pkg-config's view of the system.
@@ -147,7 +148,7 @@
         executable = {
           enable = true;
           source-dirs = "example";
-          dependencies = ["sdl3" "text" "time" "containers" "bytestring"];
+          dependencies = ["sdl3-middle" "text" "time" "containers" "bytestring"];
           default-extensions = [
             "BlockArguments"
             "DerivingStrategies"
@@ -164,7 +165,7 @@
         test = {
           enable = true;
           source-dirs = "test";
-          dependencies = ["sdl3" "HUnit" "directory" "bytestring"];
+          dependencies = ["sdl3-middle" "HUnit" "directory" "bytestring"];
           default-extensions = [
             "BlockArguments"
             "DuplicateRecordFields"
